@@ -19,14 +19,14 @@ export class SubmissionCoordinator {
   constructor(private readonly client:()=>ApplicationClient|undefined,private readonly ready:()=>boolean,private readonly changed:()=>void,private readonly acknowledged:(ack:NativeAdmissionAck,editEpoch?:number)=>Promise<void>){}
   view(id:string){return {items:[...this.records.values()].filter(record=>record.view.id===id).map(record=>({...record.view})).sort((a,b)=>b.createdAt-a.createdAt),...this.pages.get(id),control:this.controls.get(id),stopStatus:this.stopStatuses.get(id)?.value,stopping:this.stops.get(id)?.pending??false,stopError:this.stops.get(id)?.error,stopRuntime:this.stops.get(id)?.runtime};}
   actionVersion(id:string){return this.actionVersions.get(id)??0;}
-  private checkAction(id:string,version:number){if(version!==this.actionVersion(id))throw new ApplicationFailure('SEND_STOPPED','此次发送已被后来的停止操作拦下。需要继续时请明确新发送。');}
+  private checkAction(id:string,version:number){if(version!==this.actionVersion(id))throw new ApplicationFailure('SEND_STOPPED','这条消息因为你点了停止而没有发送。需要的话请重新发送。');}
   private notify(){if(this.alive)this.changed();}
-  private request<T>(method:Parameters<ApplicationClient['request']>[0],payload:Record<string,unknown>){const client=this.client();if(!client)throw new ApplicationFailure('HOST_UNAVAILABLE','原生发送入口不可用，请重新连接。');return client.request<T>(method,payload);}
+  private request<T>(method:Parameters<ApplicationClient['request']>[0],payload:Record<string,unknown>){const client=this.client();if(!client)throw new ApplicationFailure('HOST_UNAVAILABLE','暂时无法发送，请重新连接。');return client.request<T>(method,payload);}
   private adopt(intent:NativeSendIntent){
     let record=this.records.get(intent.intentId);
     if(record){
       const previous=record.view.intent,create=record.create;
-      if(record.view.id!==intent.id||create&&(create.actionId!==intent.actionId||create.inputToken!==intent.inputToken||!sameContext(create.expectedContext,intent.context))||previous&&(previous.inputToken!==intent.inputToken||previous.inputDigest!==intent.inputDigest||previous.inputRevision!==intent.inputRevision))throw new ApplicationFailure('INTENT_MISMATCH','发送身份或固定内容不一致，已停止重试。');
+      if(record.view.id!==intent.id||create&&(create.actionId!==intent.actionId||create.inputToken!==intent.inputToken||!sameContext(create.expectedContext,intent.context))||previous&&(previous.inputToken!==intent.inputToken||previous.inputDigest!==intent.inputDigest||previous.inputRevision!==intent.inputRevision))throw new ApplicationFailure('INTENT_MISMATCH','这条消息的状态异常，已停止重试。');
       if(previous&&previous.stateVersion>intent.stateVersion)return record;
       record.view={...record.view,intent,preview:intent.preview,createdAt:intent.createdAt,durable:'saved'};
     }else{record={view:{intentId:intent.intentId,id:intent.id,createdAt:intent.createdAt,preview:intent.preview,durable:'saved',intent,busy:false},sdkSequence:0};this.records.set(intent.intentId,record);}
@@ -71,7 +71,7 @@ export class SubmissionCoordinator {
     const actionVersion=this.actionVersion(record.view.id);
     record.view={...record.view,busy:true,error:undefined};this.notify();
     try{
-      if(!record.view.intent){if(!record.create)throw Error('此次发送尚未形成完整意图；请检查草稿后重新明确发送。');const intent=await this.request<NativeSendIntent>('input.createSend',record.create);if(epoch!==this.generation)return false;this.adopt(intent);}
+      if(!record.view.intent){if(!record.create)throw Error('这条消息没有保存完整，请检查草稿后重新发送。');const intent=await this.request<NativeSendIntent>('input.createSend',record.create);if(epoch!==this.generation)return false;this.adopt(intent);}
       if(!this.ready())return false;
       let sequence=++this.sequence,status=await this.request<SendStatus>('sendStatus',{intentId});
       if(epoch!==this.generation)return false;await this.applyStatus(status,sequence);
@@ -93,11 +93,11 @@ export class SubmissionCoordinator {
     const current=()=>this.alive&&epoch===this.generation;
     const pending=(async()=>{
       const reads:Promise<void>[]=[
-        this.request<SendIntentPage>('input.listSends',{id,limit:30,...(cursor?{cursor}:{})}).then(page=>{if(!current())return;if(!Array.isArray(page?.intents))throw Error('原生发送目录不可用。');for(const intent of page.intents)this.adopt(intent);this.pages.set(id,{...this.pages.get(id),loading:true,next:page.next});this.notify();}),
+        this.request<SendIntentPage>('input.listSends',{id,limit:30,...(cursor?{cursor}:{})}).then(page=>{if(!current())return;if(!Array.isArray(page?.intents))throw Error('发送记录暂时无法读取。');for(const intent of page.intents)this.adopt(intent);this.pages.set(id,{...this.pages.get(id),loading:true,next:page.next});this.notify();}),
         this.request<NativeControl>('input.readControl',{id}).then(control=>{if(current()&&control.version>=(this.controls.get(id)?.version??-1)){this.controls.set(id,control);this.notify();}}),
         this.request<NativeStopStatus>('input.stopStatus',{id}).then(value=>{if(current()&&sequence>=(this.stopStatuses.get(id)?.sequence??-1)&&value.control.version>=(this.controls.get(id)?.version??-1)){this.stopStatuses.set(id,{sequence,value});this.controls.set(id,value.control);this.notify();}})
       ];
-      if(this.ready())reads.push(this.request<{items:SendStatus[];next?:string}>('sendList',{id,limit:30,...(cursor?{cursor}:{})}).then(async page=>{if(!current())return;if(!Array.isArray(page?.items))throw Error('SDK 接纳状态尚未取得。');for(const status of page.items){if(!current())return;await this.applyStatus(status,sequence);}}));
+      if(this.ready())reads.push(this.request<{items:SendStatus[];next?:string}>('sendList',{id,limit:30,...(cursor?{cursor}:{})}).then(async page=>{if(!current())return;if(!Array.isArray(page?.items))throw Error('还没获取到发送状态。');for(const status of page.items){if(!current())return;await this.applyStatus(status,sequence);}}));
       const results=await Promise.allSettled(reads);
       if(current()){
         const failure=results.find((result):result is PromiseRejectedResult=>result.status==='rejected');
@@ -119,7 +119,7 @@ export class SubmissionCoordinator {
         void this.request<{control:NativeControl;status:'stopped'|'waiting'}>('stop',{id,stopId:control.pendingAbort.stopId}).then(result=>{
           if(epoch!==this.generation)return;
           if(result.control.version>=(this.controls.get(id)?.version??-1)){this.controls.set(id,result.control);state.runtime=result.status;this.notify();}
-        }).catch(()=>{if(epoch===this.generation){state.error='停止请求已在本机保存，尚未收到应用服务的停止确认。';this.notify();}});
+        }).catch(()=>{if(epoch===this.generation){state.error='正在停止，等待确认…';this.notify();}});
       }
       return true;
     }catch(error){if(epoch===this.generation){if(!unknownResult(error))state.request=undefined;state.error=reason(error);this.notify();}return false;}
@@ -129,5 +129,5 @@ export class SubmissionCoordinator {
   dispose(){this.alive=false;this.disconnect();}
 }
 const unknownResult=(error:unknown)=>error instanceof ApplicationFailure&&['RESPONSE_TIMEOUT','CONNECTION_CLOSED','HOST_UNAVAILABLE'].includes(error.code);
-const reason=(error:unknown)=>error instanceof Error?error.message:'发送结果未确认，请核验此次发送。';
+const reason=(error:unknown)=>error instanceof Error?error.message:'不确定是否已发送，请点“重试”检查（不会重复发送）。';
 const sameContext=(a:SubmissionContext,b:SubmissionContext)=>a.sdkConversationId===b.sdkConversationId&&a.associationVersion===b.associationVersion&&a.location.workspaceId===b.location.workspaceId&&a.location.version===b.location.version&&a.location.identity===b.location.identity;

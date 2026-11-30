@@ -11,5 +11,5 @@ export function QuestionAnchor({viewport,messages,onJump}:{viewport:RefObject<HT
   return()=>{root.removeEventListener('scroll',measure);window.removeEventListener('resize',measure);observer?.disconnect();};
  },[viewport,message?.id,messages]);
  if(!message||!above||dismissed===message.id)return null;
- return <div className="question-anchor"><button className="question-jump" aria-label="回到本次输入" onClick={()=>{onJump(message.id);setAbove(false);}}><small>本次输入 ↑</small><span>{message.text.slice(0,100)||'图片附件'}</span></button><button className="question-dismiss" aria-label="关闭输入浮条" onClick={()=>setDismissed(message.id)}>×</button></div>;
+ return <div className="question-anchor"><button className="question-jump" aria-label="回到我的提问" onClick={()=>{onJump(message.id);setAbove(false);}}><small>我的提问 ↑</small><span>{message.text.slice(0,100)||'图片附件'}</span></button><button className="question-dismiss" aria-label="关闭输入浮条" onClick={()=>setDismissed(message.id)}>×</button></div>;
 }

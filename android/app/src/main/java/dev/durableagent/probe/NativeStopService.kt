@@ -25,7 +25,7 @@ class NativeStopService:Service(){
     // shortService declaration. Keep the explicit runtime type; device tests execute it.
     @android.annotation.SuppressLint("ForegroundServiceType")
     override fun onCreate(){super.onCreate();val manager=getSystemService(NotificationManager::class.java);NativeStopController.channel(manager)
-        startForeground(18012,Notification.Builder(this,NativeStopController.CHANNEL).setSmallIcon(android.R.drawable.ic_media_pause).setContentTitle("正在处理停止请求").setContentText("核验会话与相关受管操作").build(),ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE)
+        startForeground(18012,Notification.Builder(this,NativeStopController.CHANNEL).setSmallIcon(android.R.drawable.ic_media_pause).setContentTitle("正在处理停止请求").setContentText("正在停止会话和相关命令").build(),ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE)
         main.postDelayed(expiry,45000)
     }
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
@@ -39,7 +39,7 @@ class NativeStopService:Service(){
         admissions.execute{try{
             if(request!=null)try{NativeInputStore(this,namespace).withLeaseWait(1500).use{it.requestStop(JSONObject(request))}}catch(error:Exception){
                 NativeStopTrace.failure(this,"service.admission.failed",error)
-                getSystemService(NotificationManager::class.java).notify(18013,Notification.Builder(this,NativeStopController.CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_alert).setContentTitle("停止请求尚未确认").setContentText("原生控制记录提交结果未确认，请打开应用核验当前状态。").build())
+                getSystemService(NotificationManager::class.java).notify(18013,Notification.Builder(this,NativeStopController.CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_alert).setContentTitle("停止请求尚未确认").setContentText("不确定是否已停止，请打开应用查看。").build())
                 return@execute
             }
             synchronized(jobs){if(!closing){val old=jobs[namespace];if(old!=null)old.revision++ else{
@@ -78,7 +78,7 @@ class NativeStopService:Service(){
                     if(read(deadline){store.pendingStops()}.length()==0&&synchronized(jobs){work.attempted==work.revision})break
                     Thread.sleep(100)
                 }}
-                for(product in products){val state=read(deadline){store.stopStatus(product)};NativeStopController.publish(this,mode,run,state.getJSONObject("control"),when(state.getString("phase")){"stopped"->"停止完成 · 相关受管操作已核验";"waiting"->"停止请求已保存 · 会话中断待核验";else->"停止已请求，外部结果待核验"})}
+                for(product in products){val state=read(deadline){store.stopStatus(product)};NativeStopController.publish(this,mode,run,state.getJSONObject("control"),when(state.getString("phase")){"stopped"->"已停止";"waiting"->"正在停止，等待确认…";else->"已停止，正在确认外部命令是否结束"})}
             }}catch(error:Exception){NativeStopTrace.failure(this,"service.failed",error)/* Persistent barriers/effects remain unresolved; never synthesize completion. */}
             finally{link.close();synchronized(jobs){links.remove(link)
                 // Exit and a new request use the same lock. Only an actual later user request

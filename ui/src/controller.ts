@@ -62,7 +62,7 @@ export class ConversationController {
     try{
       const result=await client.request<{conversations:InputConversation[]}>('input.list');
       if(epoch!==this.epoch)return;
-      if(!Array.isArray(result?.conversations))throw Error('原生草稿目录不可用。');
+      if(!Array.isArray(result?.conversations))throw Error('草稿暂时无法读取。');
       this.publish({inputConversations:result.conversations,inputReady:true,inputError:undefined});
       const selected=this.targetConversation??this.state.activeId??this.preferences?.get('selectedConversation');
       if(selected&&result.conversations.some(item=>item.id===selected)&&this.state.status.phase!=='ready')await this.open(selected);
@@ -137,7 +137,7 @@ export class ConversationController {
       const subscription=await client.subscribe(id,snapshot=>{
         if(!current())return;
         this.publish({conversation:snapshot,history:mergeMessages(this.state.history,snapshot.entries),conversations:this.state.conversations.map(item=>item.id===id?snapshot.conversation:item)});
-      },error=>{if(current())this.publish({error:'观察已断开，请重新连接：'+error.message});});
+      },error=>{if(current())this.publish({error:'连接断开了，请重新连接：'+error.message});});
       if(current())this.subscription=subscription;else subscription.unsubscribe();
     }catch(error){if(current())this.publish({error:this.reason(error)});}
     finally{await draftRead;if(current())this.publish({loading:false});}
@@ -167,7 +167,7 @@ export class ConversationController {
     const draft=this.state.draft;if(!draft||!draft.text.trim()&&!draft.selections.length)return false;
     const epoch=this.epoch,id=this.state.activeId,actionVersion=this.submissions.actionVersion(id);
     const context=draft.submissionContext??this.state.conversation?.conversation.submissionContext??this.state.inputConversations.find(item=>item.id===id)?.submissionContext;
-    if(!context){this.publish({error:'尚未取得可信的会话位置关联，请连接应用服务后重试。'});return false;}
+    if(!context){this.publish({error:'还没读取到会话的工作区，请重新连接后再试。'});return false;}
     this.publish({pending:true,error:undefined});
     try {
       const {frozen,editEpoch}=await this.drafts.freeze(id);
@@ -198,7 +198,7 @@ export class ConversationController {
   }
   async enableStopNotification(){
     const client=this.client,id=this.state.activeId,epoch=this.epoch;if(!client||!id)return;
-    try{const result=await client.request<{enabled:boolean;requested:boolean}>('input.stopNotification',{id});if(epoch===this.epoch)this.publish({error:result.enabled?undefined:'系统停止入口需要通知权限；请按系统提示开启后再次检查。'});}
+    try{const result=await client.request<{enabled:boolean;requested:boolean}>('input.stopNotification',{id});if(epoch===this.epoch)this.publish({error:result.enabled?undefined:'通知栏的停止按钮需要通知权限，请在系统弹窗里允许后再试。'});}
     catch(error){if(epoch===this.epoch)this.publish({error:this.reason(error)});}
   }
   async refreshSubmissions(cursor?:string){const id=this.state.activeId;if(id)await this.submissions.refresh(id,cursor);}
@@ -245,7 +245,7 @@ export class ConversationController {
     try{
       const projects=await client.request<ProjectCatalog>(operation.method,operation.payload);
       if(epoch!==this.epoch)return false;
-      this.projectOperation=undefined;this.publish({projects,projectsUnconfirmed:false,projectsNotice:'修改已保存。现有执行仍遵守已采用的位置。'});
+      this.projectOperation=undefined;this.publish({projects,projectsUnconfirmed:false,projectsNotice:'已保存。正在运行的命令仍使用原来的目录。'});
       // A confirmed mutation stays confirmed even if reacquiring its views fails.
       try{
         const id=this.state.activeId;
@@ -254,13 +254,13 @@ export class ConversationController {
         const listing=await client.request<{conversations:ConversationSummary[]}>('list');
         if(epoch===this.epoch)this.publish({conversations:listing.conversations});
         if(id){const snapshot=await client.request<ConversationSnapshot>('open',{id});if(epoch===this.epoch&&id===this.state.activeId&&snapshot.revision>=(this.state.conversation?.revision??-1))this.publish({conversation:snapshot,history:mergeMessages(this.state.history,snapshot.entries)});await this.refreshDraft();}
-      }catch(error){if(epoch===this.epoch)this.publish({projectsError:'修改已保存，最新界面读取未完成：'+this.reason(error)});}
+      }catch(error){if(epoch===this.epoch)this.publish({projectsError:'已保存，但刷新页面失败：'+this.reason(error)});}
       return true;
     }catch(error){
       if(epoch===this.epoch){
         const unknown=!!this.projectOperation&&error instanceof ApplicationFailure&&['RESPONSE_TIMEOUT','CONNECTION_CLOSED','HOST_UNAVAILABLE'].includes(error.code);
         if(!unknown)this.projectOperation=undefined;
-        this.publish({projectsUnconfirmed:unknown,projectsError:this.reason(error)+(unknown?' 请核验这次修改；不要另建相同操作。':'')});
+        this.publish({projectsUnconfirmed:unknown,projectsError:this.reason(error)+(unknown?' 不确定是否已保存，请点“检查一下”，不要重复修改。':'')});
       }
       return false;
     }finally{if(epoch===this.epoch)this.publish({projectsPending:false});}
@@ -277,13 +277,13 @@ export class ConversationController {
     const fingerprint=JSON.stringify([input.name,input.protocol,input.providerId??'',input.endpoint??'',input.modelId??'']);
     if(this.connectionCreation?.fingerprint!==fingerprint)this.connectionCreation={fingerprint,id:crypto.randomUUID()};
     const creationId=this.connectionCreation.id;
-    const ok=await this.changeModels('models.create',{creationId,...input},'连接已添加；请配置凭据并选择模型。');
+    const ok=await this.changeModels('models.create',{creationId,...input},'账号已添加，请填写 API Key 并选择模型。');
     if(ok)this.connectionCreation=undefined;
     return ok?this.state.models?.connections.find(connection=>connection.id===creationId)??null:null;
   }
-  setDefaultModel(selection:ModelReference){return this.changeModels('models.setDefault',{selection:{provider:selection.provider,modelId:selection.modelId}},'默认模型已更新，仅影响以后新建的会话。');}
-  setConnectionEnabled(id:string,enabled:boolean){return this.changeModels('models.setEnabled',{id,enabled},enabled?'连接已启用。':'连接已停用；旧定义与会话选择仍保留。');}
-  refreshConnectionModels(id:string){return this.changeModels('models.refresh',{id},'模型目录已刷新。');}
+  setDefaultModel(selection:ModelReference){return this.changeModels('models.setDefault',{selection:{provider:selection.provider,modelId:selection.modelId}},'默认模型已更新，之后新建的会话会使用它。');}
+  setConnectionEnabled(id:string,enabled:boolean){return this.changeModels('models.setEnabled',{id,enabled},enabled?'已启用。':'已停用。');}
+  refreshConnectionModels(id:string){return this.changeModels('models.refresh',{id},'模型列表已刷新。');}
   authenticateProvider(input:ProviderAuthInput){
     if(!this.client)return Promise.reject(new ApplicationFailure('HOST_UNAVAILABLE','无法连接登录服务，请重新连接。'));
     return this.client.authenticateProvider(input);
@@ -304,11 +304,11 @@ export class ConversationController {
       const credential:CredentialInfo=await client.writeCredential(operation==='save'?{operation,target:id,expectedGeneration:connection.credential.generation,key:key!}:{operation,target:id,expectedGeneration:connection.credential.generation});
       if(epoch!==this.epoch)return false;
       const models=this.state.models!;
-      this.publish({models:{...models,connections:models.connections.map(item=>item.id===id?{...item,credential}:item)},modelsNotice:operation==='save'?'API Key 已保存；已配置不代表云端验证成功。':'凭据已移除；已发出的请求不会因此撤回。'});return true;
+      this.publish({models:{...models,connections:models.connections.map(item=>item.id===id?{...item,credential}:item)},modelsNotice:operation==='save'?'API Key 已保存。':'API Key 已删除。'});return true;
     }catch(error){
       if(epoch===this.epoch){
         const code=error instanceof ApplicationFailure?error.code:'';
-        const message=code==='CREDENTIAL_WRITER_UNAVAILABLE'?'当前应用无法安全保存凭据，请重新连接或更新应用。':code.includes('CONFLICT')?'凭据状态已变更，请刷新后重新输入。':'凭据写入未确认，请刷新状态后重试。';
+        const message=code==='CREDENTIAL_WRITER_UNAVAILABLE'?'暂时无法安全保存 Key，请重新连接或更新应用。':code.includes('CONFLICT')?'Key 已在别处被修改，请刷新后重新填写。':'不确定 Key 有没有保存，请刷新后再看看。';
         this.publish({modelsError:message});
       }
       return false;
@@ -323,11 +323,11 @@ export class ConversationController {
       if(epoch!==this.epoch)return false;
       const same=id===this.state.activeId;
       const newer=conversation.revision>=(this.state.conversation?.revision??-1);
-      this.publish({...(same&&newer?{conversation,history:mergeMessages(this.state.history,conversation.entries)}:{}),conversations:this.state.conversations.map(item=>item.id===id?conversation.conversation:item),modelsNotice:'当前会话模型已更新；已发出的请求继续使用原选择。'});return true;
+      this.publish({...(same&&newer?{conversation,history:mergeMessages(this.state.history,conversation.entries)}:{}),conversations:this.state.conversations.map(item=>item.id===id?conversation.conversation:item),modelsNotice:'已切换模型，从下一条消息开始生效。'});return true;
     }catch(error){if(epoch===this.epoch)this.publish({modelsError:this.reason(error)});return false;}
     finally{if(epoch===this.epoch)this.publish({modelsPending:false});}
   }
-  private reason(error:unknown){return error instanceof ApplicationFailure||error instanceof Error?error.message:'操作未完成，请重新连接查看当前状态。';}
+  private reason(error:unknown){return error instanceof ApplicationFailure||error instanceof Error?error.message:'操作没有完成，请重新连接后再看看。';}
   disconnect(){this.dataSaver.reset();this.execution.reset();this.epoch++;this.opening++;this.navigation++;clearTimeout(this.sendPoll);this.submissions.disconnect();this.subscription?.unsubscribe();this.client?.dispose();this.subscription=undefined;}
   dispose(){this.drafts.dispose();this.submissions.dispose();this.disconnect();this.listeners.clear();}
 }

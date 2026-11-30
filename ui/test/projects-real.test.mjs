@@ -23,16 +23,16 @@ it('real project selection updates the trusted input context, keeps shared names
     await app.start();controller=connect();render(createElement(App,{controller}));fireEvent.click(await screen.findByRole('button',{name:'新建会话'}));
     const input=await screen.findByRole('textbox',{name:'消息'});await waitFor(()=>expect(input.disabled).toBe(false));
     const productId=controller.snapshot().activeId;
-    fireEvent.click(screen.getByRole('button',{name:'会话详情'}));fireEvent.click(screen.getByRole('button',{name:'选择项目与工作区'}));
+    fireEvent.click(screen.getByRole('button',{name:'会话详情'}));fireEvent.click(screen.getByRole('button',{name:'更换项目或工作区'}));
     const name=await screen.findByRole('textbox',{name:'新项目名称'});await waitFor(()=>expect(name.disabled).toBe(false));fireEvent.change(name,{target:{value:'真实共享项目'}});fireEvent.click(screen.getByRole('button',{name:'添加项目'}));
     await waitFor(()=>expect(controller.snapshot().projects.projects).toHaveLength(1));const project=controller.snapshot().projects.projects[0];
     // A previously explicit native intent is a real admission blocker, even while the UI is idle.
     const nativeAction=(method,payload)=>native.apply({protocol:1,connectionId:'native-fixture',requestId:crypto.randomUUID(),method,payload});
-    let draft=native.read(productId);draft=nativeAction('input.save',{id:productId,expectedRevision:draft.revision,operationId:'pending-save',text:'原位置的待投递输入',selectionIds:[]});
+    let draft=native.read(productId);draft=nativeAction('input.save',{id:productId,expectedRevision:draft.revision,operationId:'pending-save',text:'原位置的等待发送输入',selectionIds:[]});
     const frozen=nativeAction('input.freeze',{id:productId,expectedRevision:draft.revision,operationId:'pending-freeze'});
     const pending=nativeAction('input.createSend',{id:productId,actionId:'pending-intent',inputToken:frozen.token,expectedContext:draft.submissionContext,expectedControlVersion:0,queue:{whenBusy:'followUp',whenIdle:'start'}});
     await waitFor(()=>expect(screen.getByRole('combobox',{name:'当前会话项目'}).disabled).toBe(false));fireEvent.change(screen.getByRole('combobox',{name:'当前会话项目'}),{target:{value:project.id}});fireEvent.click(screen.getByRole('button',{name:'应用到当前会话'}));
-    await waitFor(()=>expect(controller.snapshot().projectsError).toContain('发送意图'));expect(controller.snapshot().projects.selection.projectId).toBeNull();
+    await waitFor(()=>expect(controller.snapshot().projectsError).toContain('还有消息在发送中'));expect(controller.snapshot().projects.selection.projectId).toBeNull();
     const admission=await app.request({protocol:1,connectionId:'public-fixture',requestId:crypto.randomUUID(),method:'send',payload:{intentId:pending.intentId}});expect(admission.ok).toBe(true);
     await waitFor(async()=>{const response=await app.request({protocol:1,connectionId:'public-fixture',requestId:crypto.randomUUID(),method:'sendStatus',payload:{intentId:pending.intentId}});expect(response.value.submission.status).toBe('done');},{timeout:10000});
     await controller.loadProjects();expect(controller.snapshot().projects.selection.projectId).toBeNull();

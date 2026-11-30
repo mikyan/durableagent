@@ -45,11 +45,11 @@ it('reaches the current conversation Data Saver wait from Console and grants onl
  const f=consoleFixture(true);f.native.drafts.set('one',{id:'one',revision:1,stateVersion:1,text:'保留未发送草稿',committed:true,selections:[]});
  try{
   render(<App controller={f.controller}/>);fireEvent.click((await screen.findAllByTestId('conversation-item'))[0]);
-  const entry=await screen.findByRole('button',{name:'省流等待 · 查看'});
+  const entry=await screen.findByRole('button',{name:'省流：有操作在等待'});
   expect(screen.queryByLabelText('省流模式')).toBeNull();fireEvent.click(entry);
   expect(await screen.findByRole('heading',{name:'设置',level:1})).toBeTruthy();
   expect((screen.getByLabelText('省流模式') as HTMLInputElement).checked).toBe(true);
-  fireEvent.click(screen.getByRole('button',{name:'仅放行这一次执行'}));await screen.findByText('临时放行中');
+  fireEvent.click(screen.getByRole('button',{name:'允许这一次'}));await screen.findByText('已临时允许');
   expect(f.requests.find(row=>row.method==='dataSaver.grant')?.payload).toEqual({id:'one',executionId:'fixed-operation',requestDigest:'a'.repeat(64),finalDigest:'b'.repeat(64),period:3});
   fireEvent.click(screen.getByRole('button',{name:'返回会话'}));
   await waitFor(()=>expect((screen.getByRole('textbox',{name:'消息'}) as HTMLTextAreaElement).value).toBe('保留未发送草稿'));
@@ -63,20 +63,20 @@ it('navigates between an independent home, conversation list, tools, Termux and 
  try{
   render(<App controller={f.controller}/>);
   await screen.findByText('从一个问题开始');
-  expect(screen.queryByText('复制初始化命令')).toBeNull();
+  expect(screen.queryByText('复制设置命令')).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'打开会话列表'}));
   fireEvent.click(screen.getByRole('button',{name:'会话列表'}));
   expect(await screen.findByRole('heading',{name:'会话列表',level:1})).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'打开会话列表'}));
   fireEvent.click(screen.getByRole('button',{name:'工具'}));
   expect(await screen.findByRole('heading',{name:'工具',level:1})).toBeTruthy();
-  fireEvent.click(screen.getByRole('button',{name:/Termux\s*安装、初始化与连接/}));
+  fireEvent.click(screen.getByRole('button',{name:/Termux\s*安装、设置和连接/}));
   expect(await screen.findByRole('heading',{name:'Termux',level:1})).toBeTruthy();
-  expect(screen.getByRole('button',{name:'复制初始化命令'})).toBeTruthy();
+  expect(screen.getByRole('button',{name:'复制设置命令'})).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'打开会话列表'}));
   fireEvent.click(screen.getByRole('button',{name:'设置'}));
   expect(await screen.findByRole('heading',{name:'设置',level:1})).toBeTruthy();
-  expect(screen.getByText(/私有会话与草稿不参与系统备份/)).toBeTruthy();
+  expect(screen.getByText(/会话和草稿只保存在本机，不参与系统备份/)).toBeTruthy();
   expect(f.requests.some(row=>['send','create','execution.connect','execution.copySetup'].includes(row.method))).toBe(false);
  }finally{f.controller.dispose();}
 });
@@ -92,7 +92,7 @@ it('searches only the current loaded history, jumps to the exact message and swi
   fireEvent.click(screen.getByRole('button',{name:'会话详情'}));
   const dialog=screen.getByRole('dialog',{name:'会话详情'});
   fireEvent.change(within(dialog).getByRole('searchbox',{name:'搜索当前会话'}),{target:{value:'原件内容'}});
-  expect(within(dialog).getByText('已搜索当前加载的 2 条记录；历史已全部载入。')).toBeTruthy();
+  expect(within(dialog).getByText('已搜索当前加载的 2 条记录；已搜索全部消息。')).toBeTruthy();
   fireEvent.click(within(dialog).getByRole('button',{name:/定位消息.*已核对本次原件内容/}));
   const selected=screen.getAllByTestId('history-message').find(row=>row.dataset.messageId==='12')!;
   expect(document.activeElement).toBe(selected);
@@ -117,8 +117,8 @@ it('labels actual context projection as an estimate and explains YOLO separately
   const dialog=screen.getByRole('dialog',{name:'会话详情'});
   expect(within(dialog).getByText(/32,768/)).toBeTruthy();
   expect(within(dialog).getByText(/当前上下文估算不含动态系统指令/)).toBeTruthy();
-  expect(within(dialog).getByText(/操作无需应用逐项审批/)).toBeTruthy();
-  expect(within(dialog).getByText(/系统授权/)).toBeTruthy();
+  expect(within(dialog).getByText(/Agent 执行操作前不会逐一询问你/)).toBeTruthy();
+  expect(within(dialog).getByText(/不会逐一询问你/)).toBeTruthy();
  }finally{f.controller.dispose();}
 });
 
@@ -129,14 +129,14 @@ it('opens real file changes and a packaged UI extension in the conversation auxi
   await screen.findByText('已核对本次原件内容。');
   fireEvent.click(screen.getByRole('button',{name:'会话详情'}));
   fireEvent.click(screen.getByRole('button',{name:'文件变更与执行'}));
-  const panel=screen.getByRole('dialog',{name:'会话辅助区域'});
+  const panel=screen.getByRole('dialog',{name:'会话工具'});
   fireEvent.click(within(panel).getByRole('button',{name:'查看文件变更'}));
   await waitFor(()=>expect(f.requests.some(row=>row.method==='files.list'&&row.payload?.id==='one')).toBe(true));
   fireEvent.click(within(panel).getByRole('button',{name:'扩展'}));
   fireEvent.click(await within(panel).findByRole('button',{name:'打开时间线'}));
   expect(await within(panel).findByTestId('extension-timeline')).toBeTruthy();
   await waitFor(()=>expect(f.requests.filter(row=>row.method==='subscribe').length).toBe(2));
-  fireEvent.click(within(panel).getByRole('button',{name:'关闭辅助区域'}));
+  fireEvent.click(within(panel).getByRole('button',{name:'关闭'}));
   await waitFor(()=>expect(f.requests.filter(row=>row.method==='unsubscribe').length).toBe(1));
   expect(screen.getByText('已核对本次原件内容。')).toBeTruthy();
   expect(f.requests.some(row=>['stop','send','input.stop'].includes(row.method))).toBe(false);
@@ -153,15 +153,15 @@ it('shows the question strip only above the visible transcript and supports jump
   const rect=(top:number,bottom:number)=>({top,bottom,height:bottom-top,left:0,right:400,width:400,x:0,y:top,toJSON:()=>({})});
   const viewportPosition=vi.spyOn(viewport,'getBoundingClientRect').mockReturnValue(rect(100,700));
   const position=vi.spyOn(input,'getBoundingClientRect').mockReturnValue(rect(120,180));
-  fireEvent.scroll(viewport);expect(screen.queryByRole('button',{name:'回到本次输入'})).toBeNull();
+  fireEvent.scroll(viewport);expect(screen.queryByRole('button',{name:'回到我的提问'})).toBeNull();
   position.mockReturnValue(rect(-80,90));fireEvent.scroll(viewport);
-  fireEvent.click(await screen.findByRole('button',{name:'回到本次输入'}));
+  fireEvent.click(await screen.findByRole('button',{name:'回到我的提问'}));
   expect(document.activeElement).toBe(input);
   viewportPosition.mockReturnValue(rect(100,130));fireEvent.scroll(viewport);
-  expect(screen.queryByRole('button',{name:'回到本次输入'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'回到我的提问'})).toBeNull();
   viewportPosition.mockReturnValue(rect(100,700));fireEvent.scroll(viewport);
   fireEvent.click(await screen.findByRole('button',{name:'关闭输入浮条'}));
-  fireEvent.scroll(viewport);expect(screen.queryByRole('button',{name:'回到本次输入'})).toBeNull();
+  fireEvent.scroll(viewport);expect(screen.queryByRole('button',{name:'回到我的提问'})).toBeNull();
  }finally{vi.restoreAllMocks();f.controller.dispose();}
 });
 
@@ -171,9 +171,9 @@ it('keeps the unloaded scope explicit until earlier records arrive and locates t
   render(<App controller={f.controller}/>);fireEvent.click((await screen.findAllByTestId('conversation-item'))[0]);await screen.findByText('已核对本次原件内容。');
   fireEvent.click(screen.getByRole('button',{name:'会话详情'}));const dialog=screen.getByRole('dialog',{name:'会话详情'});
   fireEvent.change(within(dialog).getByRole('searchbox',{name:'搜索当前会话'}),{target:{value:'旧页'}});
-  expect(within(dialog).getByText(/还有更早记录未载入/)).toBeTruthy();
+  expect(within(dialog).getByText(/更早的消息还没加载/)).toBeTruthy();
   expect(within(dialog).queryByRole('button',{name:/定位消息/})).toBeNull();
-  fireEvent.click(within(dialog).getByRole('button',{name:'载入更早记录再搜索'}));
+  fireEvent.click(within(dialog).getByRole('button',{name:'加载更早的消息'}));
   fireEvent.click(await within(dialog).findByRole('button',{name:/定位消息.*旧页/}));
   expect((document.activeElement as HTMLElement).dataset.messageId).toBe('3');
   expect(f.requests.filter(row=>row.method==='history'&&row.payload?.cursor).map(row=>row.payload?.id)).toEqual(['one']);
@@ -183,9 +183,9 @@ it('presents authentication failures in Chinese with a model settings action and
  const f=consoleFixture();f.failures.one='401 {"error":{"type":"authentication_error","message":"Invalid API key"}}';
  try{
   render(<App controller={f.controller}/>);fireEvent.click((await screen.findAllByTestId('conversation-item'))[0]);
-  expect(await screen.findByText(/模型服务拒绝了当前凭据/)).toBeTruthy();
-  expect(screen.getByText(/鉴权失败.*401/)).toBeTruthy();
-  fireEvent.click(screen.getByRole('button',{name:'检查模型与凭据'}));
+  expect(await screen.findByText(/模型服务拒绝了这个 API Key/)).toBeTruthy();
+  expect(screen.getByText(/API Key 无效.*401/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'检查模型设置'}));
   expect(await screen.findByRole('heading',{name:'模型',level:1})).toBeTruthy();
   expect(f.requests.some(row=>row.method==='send')).toBe(false);
  }finally{f.controller.dispose();}

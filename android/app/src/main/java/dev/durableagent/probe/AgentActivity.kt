@@ -67,7 +67,7 @@ class AgentActivity:Activity() {
                 val current=webView===view
                 if(current){webView=null;client?.disconnect();client=null;inputs?.close();inputs=null;execution?.close();execution=null;documents?.close();documents=null}
                 (view.parent as? android.view.ViewGroup)?.removeView(view);view.removeJavascriptInterface("DurableNative");view.destroy()
-                if(current)showRecovery("界面进程已退出。重新打开即可查看会话当前状态。");return true
+                if(current)showRecovery("界面意外退出了，点“重新打开”即可。");return true
             }
         }
         view.addJavascriptInterface(object {
@@ -81,7 +81,7 @@ class AgentActivity:Activity() {
                 if(inputs?.accept(json)==true)return@runOnUiThread
                 if(client!=null)client?.post(json) else try{
                     val request=JSONObject(json)
-                    val response=JSONObject().put("type","response").put("protocol",1).put("connectionId",request.optString("connectionId")).put("requestId",request.optString("requestId")).put("ok",false).put("error",JSONObject().put("code","HOST_NOT_READY").put("message","Agent 尚未启动；已登记会话的草稿仍可在本机保存。"))
+                    val response=JSONObject().put("type","response").put("protocol",1).put("connectionId",request.optString("connectionId")).put("requestId",request.optString("requestId")).put("ok",false).put("error",JSONObject().put("code","HOST_NOT_READY").put("message","Agent 还没启动，草稿可以先写，会自动保存。"))
                     view.evaluateJavascript("window.__durableReceive?.($response)",null)
                 }catch(_:Exception){/* An invalid envelope has no trusted correlation identity. */}
             }}}

@@ -22,8 +22,8 @@ class ExecutionUiTest {
             until {js(page,"!!document.querySelector('.menu-button')")=="true"}
             js(page,"document.querySelector('.menu-button').click()")
             js(page,"Array.from(document.querySelectorAll('button')).find(x=>x.textContent==='工具').click()")
-            until {js(page,"Array.from(document.querySelectorAll('button')).some(x=>x.textContent==='复制初始化命令')")=="true"}
-            js(page,"Array.from(document.querySelectorAll('button')).find(x=>x.textContent==='复制初始化命令').click()")
+            until {js(page,"Array.from(document.querySelectorAll('button')).some(x=>x.textContent==='复制设置命令')")=="true"}
+            js(page,"Array.from(document.querySelectorAll('button')).find(x=>x.textContent==='复制设置命令').click()")
             until {js(page,"document.body.textContent.includes('初始化命令已复制')")=="true"}
             val clipboard=CompletableFuture<String>()
             page.onActivity { activity->clipboard.complete(activity.getSystemService(android.content.ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString()?:"") }

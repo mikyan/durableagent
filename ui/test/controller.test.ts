@@ -103,7 +103,7 @@ it('keeps a creation retry identity across a page rebuild after a missing receip
   };
   const preferences={get:(key:string)=>saved.get(key)??null,set:(key:string,value:string)=>{saved.set(key,value);}};
   const first=new ConversationController(connect,preferences);await first.connect();await first.create();
-  expect(first.snapshot().error).toContain('尚未收到确认');first.dispose();
+  expect(first.snapshot().error).toContain('没有收到回应');first.dispose();
   const rebuilt=new ConversationController(connect,preferences);await rebuilt.connect();await rebuilt.create();
   expect(rebuilt.snapshot().activeId).toBe('1');expect(rebuilt.snapshot().conversations.map(item=>item.id)).toEqual(['1']);expect(products.size).toBe(1);
   rebuilt.dispose();

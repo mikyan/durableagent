@@ -164,7 +164,7 @@ class ApplicationService:Service() {
             val actualMode=mode.removePrefix("recovery-")
             check(actualMode in setOf("product","fixture","console","hang","real","models","models-fixture","execution","execution-real","extensions-fixture","extensions-real"))
             check(mode=="product"||run?.matches(Regex("[a-zA-Z0-9-]{1,80}"))==true)
-            check(!File(noBackupFilesDir,"unsupported-restore").exists()) { "检测到不受支持的系统恢复，原数据已保留；运行已关闭，请使用原安装的数据继续核验。" }
+            check(!File(noBackupFilesDir,"unsupported-restore").exists()) { "检测到数据是从其他设备或备份恢复的，暂不支持，已暂停运行。原数据都还在。" }
             NativeInputStore(this,NativeInputBridge.namespace(mode,run)).withLeaseWait(1000).use{it.pendingStops()}
             val domain=File(filesDir,if(mode=="product")"application" else "application-validation/$run")
             lease=StorageDomainLease.acquire(domain)?:error("Application storage already owned")
@@ -217,7 +217,7 @@ class ApplicationService:Service() {
             }
             val status=JSONObject(phase)
             if(node==null||status.optString("phase")=="failed"&&!status.optBoolean("readOnly")){
-                send(peer,10,JSONObject().put("type","response").put("protocol",1).put("connectionId",connection).put("requestId",request.optString("requestId")).put("ok",false).put("error",JSONObject().put("code","HOST_NOT_READY").put("message",JSONObject(phase).optString("reason","应用服务尚未就绪"))).toString());return
+                send(peer,10,JSONObject().put("type","response").put("protocol",1).put("connectionId",connection).put("requestId",request.optString("requestId")).put("ok",false).put("error",JSONObject().put("code","HOST_NOT_READY").put("message",JSONObject(phase).optString("reason","后台服务尚未就绪"))).toString());return
             }
             pending.add(text)
         }catch(_:Throwable){/* Invalid wire messages cannot reach the SDK. */}
@@ -241,7 +241,7 @@ class ApplicationService:Service() {
             JSONObject().put("ok",true).put("value",JSONObject().put("phase",JSONObject(phase).getString("phase")))
         }catch(error:Exception){
             val code=error.message.takeIf{it in setOf("HOST_CLOSING","HOST_DOMAIN_MISMATCH","HOST_NOT_READY")}?:"INVALID_RECONNECT"
-            val message=when(code){"HOST_CLOSING"->"应用服务正在关闭，请稍后重新连接。";"HOST_DOMAIN_MISMATCH"->"应用服务已连接另一组会话数据，已保留原有状态。";"HOST_NOT_READY"->JSONObject(phase).optString("reason","应用服务尚未就绪，请稍后重新连接。");else->"重新连接请求无效。"}
+            val message=when(code){"HOST_CLOSING"->"后台服务正在关闭，请稍后重新连接。";"HOST_DOMAIN_MISMATCH"->"后台服务正在使用另一份会话数据，请重启应用。";"HOST_NOT_READY"->JSONObject(phase).optString("reason","后台服务尚未就绪，请稍后重新连接。");else->"重新连接请求无效。"}
             JSONObject().put("ok",false).put("error",JSONObject().put("code",code).put("message",message))
         }
         if(request!=null)send(peer,10,response.put("type","response").put("protocol",1).put("connectionId",request.optString("connectionId")).put("requestId",request.optString("requestId")).toString())

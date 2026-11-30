@@ -16,11 +16,11 @@ it('keeps external uncertainty visible after SDK abort and confirms completion o
   const state={submissions:{items:[],control,error:'读取暂未确认',stopping:false,stopStatus:{control,phase:'external-unconfirmed',externalPending:1,externalUnknown:1}}} as unknown as UiState;
   try{
     const {rerender}=render(<SendStates controller={controller} state={state}/>);
-    expect(screen.getByTestId('stop-status').textContent).toContain('外部结果待核验');
+    expect(screen.getByTestId('stop-status').textContent).toContain('正在确认外部命令是否也已结束');
     expect(screen.getByRole('status').textContent).toContain('读取暂未确认');
-    expect(screen.getByTestId('stop-status').textContent).not.toContain('停止完成');
+    expect(screen.getByTestId('stop-status').textContent).not.toContain('相关命令也已结束');
     rerender(<SendStates controller={controller} state={{...state,submissions:{...state.submissions!,stopStatus:{control,phase:'stopped',externalPending:0,externalUnknown:0}}} as UiState}/>);
-    expect(screen.getByTestId('stop-status').textContent).toContain('停止完成');
+    expect(screen.getByTestId('stop-status').textContent).toContain('相关命令也已结束');
   }finally{cleanup();}
 });
 
@@ -41,11 +41,11 @@ it('allows an explicit queued send and distinguishes input settlement from the c
   try{
     render(<App controller={controller}/>);const input=await screen.findByRole('textbox',{name:'消息'});await waitFor(()=>expect((input as HTMLTextAreaElement).disabled).toBe(false));
     fireEvent.change(input,{target:{value:'忙时明确发出的下一条输入'}});fireEvent.click(screen.getByRole('button',{name:'发送消息'}));
-    expect(await screen.findByText('已接纳 · 排队中')).toBeTruthy();expect(screen.getByText(/排队不表示模型已读取/)).toBeTruthy();
+    expect(await screen.findByText('排队中')).toBeTruthy();expect(screen.getByText(/前面还有任务/)).toBeTruthy();
     expect(screen.getByTestId('conversation-status').dataset.phase).toBe('running');
-    progress='placed';fireEvent.click(screen.getByRole('button',{name:'核验发送状态'}));expect(await screen.findByText('已放入消息记录')).toBeTruthy();
-    progress='done';fireEvent.click(screen.getByRole('button',{name:'核验发送状态'}));expect(await screen.findByText('输入已结算')).toBeTruthy();
-    expect(screen.getByText(/不代表整个会话或外部操作全部结束/)).toBeTruthy();expect(screen.getByTestId('conversation-status').dataset.phase).toBe('running');
+    progress='placed';fireEvent.click(screen.getByRole('button',{name:'刷新状态'}));expect(await screen.findByText('已送达')).toBeTruthy();
+    progress='done';fireEvent.click(screen.getByRole('button',{name:'刷新状态'}));expect(await screen.findByText('已回复')).toBeTruthy();
+    expect(screen.getByText(/这条消息已处理完/)).toBeTruthy();expect(screen.getByTestId('conversation-status').dataset.phase).toBe('running');
     expect(requests.filter(request=>request.method==='send')).toHaveLength(1);
   }finally{cleanup();controller.dispose();}
 });
@@ -63,13 +63,13 @@ it('keeps a native stop request pending until the SDK interruption is confirmed 
   const state={submissions:{items:[{intentId:intent.intentId,id:'one',createdAt:1,preview:cancelled.preview,durable:'saved',intent:cancelled,status:{...status,submission:{status:'placed'}},busy:false}],control:stopped,stopping:false}} as UiState;
   try{
     const {rerender}=render(<SendStates controller={controller} state={state}/>);
-    expect(screen.getByText('已接纳 · 已请求停止')).toBeTruthy();
+    expect(screen.getByText('正在停止')).toBeTruthy();
     expect(screen.queryByText('已接纳 · 已停止')).toBeNull();
     const confirmed=await native.confirmAbort('one',stopped.pendingAbort!);
     rerender(<SendStates controller={controller} state={{...state,submissions:{...state.submissions!,control:confirmed}}}/>);
-    expect(screen.getByText('已接纳 · 会话中断已确认')).toBeTruthy();
+    expect(screen.getByText('已停止')).toBeTruthy();
     rerender(<SendStates controller={controller} state={{...state,submissions:{...state.submissions!,items:state.submissions!.items.map(item=>({...item,status:{...status,submission:{status:'done'}}}))}}}/>);
-    expect(screen.getByText('输入已结算')).toBeTruthy();
-    expect(screen.getByTestId('stop-status').textContent).toContain('等待会话中断核验');
+    expect(screen.getByText('已回复')).toBeTruthy();
+    expect(screen.getByTestId('stop-status').textContent).toContain('正在停止，等待确认');
   }finally{cleanup();}
 });

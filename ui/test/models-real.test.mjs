@@ -48,11 +48,11 @@ it('real model settings start empty, configure by DOM, resolve credentials only 
     fireEvent.click(screen.getByRole('button',{name:'返回模型列表'}));
     fireEvent.click(screen.getByText(/^切换模型/));
     fireEvent.change(screen.getByRole('combobox',{name:'新会话默认模型'}),{target:{value:JSON.stringify([id,'mimo-v2.6-flash'])}});fireEvent.click(screen.getByRole('button',{name:'设为默认'}));
-    expect(await screen.findByText('默认模型已更新，仅影响以后新建的会话。')).toBeTruthy();expect(reads).toBe(0);
+    expect(await screen.findByText('默认模型已更新，之后新建的会话会使用它。')).toBeTruthy();expect(reads).toBe(0);
     fireEvent.click(screen.getByRole('button',{name:'返回会话'}));fireEvent.click(screen.getByRole('button',{name:'新建会话'}));
     const input=await screen.findByRole('textbox',{name:'消息'});await waitFor(()=>expect(input.disabled).toBe(false));
     fireEvent.change(input,{target:{value:'用配置的模型回复'}});fireEvent.click(screen.getByRole('button',{name:'发送消息'}));
-    expect(await screen.findByText('回复已保存',{}, {timeout:10000})).toBeTruthy();expect(requests).toBe(1);expect(reads).toBe(1);
+    await waitFor(()=>expect(screen.getByTestId('conversation-status').getAttribute('data-phase')).toBe('done'),{timeout:10000});expect(requests).toBe(1);expect(reads).toBe(1);
     expect(controller.snapshot().history.map(message=>message.text)).toEqual(['用配置的模型回复','你好🌍']);
     expect(ordinary.join('')).not.toContain('synthetic-real-ui-key');expect(JSON.stringify(controller.snapshot())).not.toContain('synthetic-real-ui-key');
     cleanup();controller.dispose();await app.close();app=create();await app.start();controller=connect();render(createElement(App,{controller}));

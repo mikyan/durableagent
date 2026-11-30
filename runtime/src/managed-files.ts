@@ -5,7 +5,7 @@ import {BACKGROUND_CONTEXT} from '@earendil-works/chord/context';
 import type {ExecutionChannel} from './execution-channel.js';
 
 const codes=new Set(['aborted','not_found','permission_denied','not_directory','is_directory','invalid','not_supported','unknown']);
-const unknown=(path:string)=>new FileError('unknown','文件操作未取得完整、匹配的回执',path);
+const unknown=(path:string)=>new FileError('unknown','没有收到文件操作的完整结果',path);
 function info(value:any,path:string):FileInfo{
  if(!value||typeof value.name!=='string'||value.path!==path||!['file','directory','symlink'].includes(value.kind)||!Number.isSafeInteger(value.size)||value.size<0||!Number.isFinite(value.mtimeMs))throw unknown(path);
  return value;

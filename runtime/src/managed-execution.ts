@@ -92,14 +92,14 @@ export class ManagedExecution implements EffectAuthority {
   if(options.documents){if(options.dataSaver)this.documentReads=new DocumentReads(options.documents,options.authority,(bindingId,sdkConversationId)=>this.closedOwners.has(bindingId+':'+sdkConversationId));this.documents=new ManagedDocuments(options.documents);this.documentWrites=new DocumentWrites(options.documents,options.authority,(bindingId,sdkConversationId)=>this.closedOwners.has(bindingId+':'+sdkConversationId),Boolean(options.dataSaver));}
   this.locations={deferInspection:true,inspect:async workspace=>{
    const observed=(position:PositionState,realPath?:string)=>{this.positionObservations.set(workspace.id,{location:{...workspace},position:{...position},...(realPath?{realPath}:{})});return position;};
-   if(workspace.environment!=='termux')return observed({state:'environment-changed',reason:'此位置不属于当前 Termux 执行环境'});
-   try{const value=await options.channel.request('inspectWorkspace',{path:workspace.path});if(value.state!=='available'||typeof value.identity!=='string'||typeof value.namespace!=='string')return observed({state:'missing',reason:'Termux 中的位置不可用，保留原位置'});this.namespace=value.namespace;return observed({state:'available',identity:value.identity},typeof value.realPath==='string'&&value.realPath.startsWith('/')&&value.realPath.length<=4096?value.realPath:undefined);}
-   catch{this.executorObservation='unconfirmed';return observed({state:'unverified',reason:'执行连接尚不可用，尚未核验原位置'});}
+   if(workspace.environment!=='termux')return observed({state:'environment-changed',reason:'这个目录不在当前的 Termux 里'});
+   try{const value=await options.channel.request('inspectWorkspace',{path:workspace.path});if(value.state!=='available'||typeof value.identity!=='string'||typeof value.namespace!=='string')return observed({state:'missing',reason:'Termux 里找不到这个工作区目录'});this.namespace=value.namespace;return observed({state:'available',identity:value.identity},typeof value.realPath==='string'&&value.realPath.startsWith('/')&&value.realPath.length<=4096?value.realPath:undefined);}
+   catch{this.executorObservation='unconfirmed';return observed({state:'unverified',reason:'暂时连不上 Termux'});}
   },environment:async binding=>new ManagedEnvironment(this,binding)};
  }
  private serial<T>(action:()=>Promise<T>):Promise<T>{const result=this.tail.then(action,action);this.tail=result.catch(()=>{});return result;}
  attach(harness:Harness){this.harness=harness;this.readsClosed=false;this.fileWrites.attach(harness);this.documentReads?.attach(harness);this.documentWrites?.attach(harness,()=>this.writes!);this.writes=new WorkspaceCoordinator(harness,async claim=>{
-  if(claim.source==='saf'){if(!this.documentWrites)return failure('DOCUMENT_UNAVAILABLE','原件能力尚未就绪，保留写入占用');return this.documentWrites.evidence(claim);}
+  if(claim.source==='saf'){if(!this.documentWrites)return failure('DOCUMENT_UNAVAILABLE','手机文件功能还没准备好，保留写入占用');return this.documentWrites.evidence(claim);}
   const index=await harness.snapshot(Index,BACKGROUND_CONTEXT),entry=index?.items[claim.operationId];
   if(!entry)return failure('EXECUTION_STORAGE_INCONSISTENT','写入占用缺少执行索引');
   const saved=await harness.snapshot(Intent,entry.key,BACKGROUND_CONTEXT);if(!saved?.request||hash(saved.request)!==claim.requestDigest)return failure('EXECUTION_STORAGE_INCONSISTENT','写入占用与持久执行不一致');
@@ -121,7 +121,7 @@ export class ManagedExecution implements EffectAuthority {
  /** Fixed-core tools whose effects all use this environment. Never an extension-exposed replay switch. */
  wrapTool<T extends ToolRegistration<any,any>>(tool:T):T{
   return {...tool,replay:'safe',execute:async(args:any,api:ToolExecutionApi,context:Context)=>{
-   if(!(api.env instanceof ManagedEnvironment))return failure('EXECUTION_UNAVAILABLE','工具没有已绑定的受管执行环境');
+   if(!(api.env instanceof ManagedEnvironment))return failure('EXECUTION_UNAVAILABLE','Termux 还没有设置好，无法运行命令');
    return tool.execute(args,{...api,env:api.env.forCall(api)},context);
   }} as T;
  }
@@ -130,7 +130,7 @@ export class ManagedExecution implements EffectAuthority {
   try{context.abortSignal?.throwIfAborted();const position=await this.locations.inspect(binding.location);
    if(position.state!=='available'||binding.actualIdentity&&position.identity!==binding.actualIdentity)return {ok:false,error:new FileError('unknown','原文件位置尚未核验或已经改变',binding.location.path)};
    return {ok:true,value:new ManagedFiles({channel:this.options.channel,cwd:binding.location.path,namespace:this.namespace})};
-  }catch{return {ok:false,error:new FileError(context.abortSignal?.aborted?'aborted':'unknown','文件环境尚未就绪',binding.location.path)};}
+  }catch{return {ok:false,error:new FileError(context.abortSignal?.aborted?'aborted':'unknown','Termux 文件功能还没准备好',binding.location.path)};}
  }
  async watch(binding:AdoptedBinding,targets:readonly WatchTarget[],onChange:(change:FileChange)=>void,context:Context):Promise<Result<FileWatcher,FileError>>{
   const owner=binding.id+':'+binding.sdkConversationId,closed=()=>this.readsClosed||this.closedOwners.has(owner);
@@ -146,8 +146,8 @@ export class ManagedExecution implements EffectAuthority {
  private async policy(request:Request,api?:ToolExecutionApi,context:Context=BACKGROUND_CONTEXT){
   context.abortSignal?.throwIfAborted();
   const control=await this.options.authority.readControl(request.context.productId);
-  if(control.pendingAbort||control.generation!==request.context.controlGeneration||control.stoppedThrough>=request.context.controlGeneration)return failure('EXECUTION_STOPPED','原控制代次已停止，不能启动命令');
-  if(api&&(await api.getTask(api.taskId,context))?.abortRequested)return failure('EXECUTION_STOPPED','此工具调用已停止');
+  if(control.pendingAbort||control.generation!==request.context.controlGeneration||control.stoppedThrough>=request.context.controlGeneration)return failure('EXECUTION_STOPPED','会话已停止，不再运行命令');
+  if(api&&(await api.getTask(api.taskId,context))?.abortRequested)return failure('EXECUTION_STOPPED','这次工具调用已停止');
  }
  private async awaitNetwork(request:Request,receipt:Receipt,api:ToolExecutionApi,context:Context,writeScope?:WriteScope){
   const authority=this.options.dataSaver;if(!authority)return;
@@ -157,7 +157,7 @@ export class ManagedExecution implements EffectAuthority {
    if(decision.executionId!==request.executionId||decision.requestDigest!==hash(request)||decision.finalDigest!==receipt.finalDigest)return failure('DATA_SAVER_IDENTITY_CONFLICT','省流许可与最终执行内容不一致');
    if(decision.policyInterrupted)await this.holdPolicyInterrupted(request,api,context);
    if(decision.phase==='allowed'||decision.phase==='granted')return;
-   if(decision.phase!=='waiting')return failure('DATA_SAVER_RESULT_UNVERIFIED','网络变化后的原执行需要核验，不能自动重跑');
+   if(decision.phase!=='waiting')return failure('DATA_SAVER_RESULT_UNVERIFIED','网络切换后需要先确认这条命令的结果，不会自动重跑');
    if(decision.dispatched!==true)await this.writes!.waitEligibility(this.writeClaim(request,writeScope),{operationId:request.executionId,requestDigest:hash(request),namespace:request.context.namespace,state:receipt.state,scopeConfirmed:false,sequence:Number(receipt.sequence),dispatched:false});
    // This is one pending SDK invocation, not a second task scheduler or a new execution ID.
    await new Promise(resolve=>setTimeout(resolve,100));
@@ -233,12 +233,12 @@ export class ManagedExecution implements EffectAuthority {
    const identity=await this.identity();
    const fixed={command:typeof command==='string'?{kind:'shell' as const,script:command}:{kind:'argv' as const,argv:[...command]},cwd:posix.resolve(binding.location.path,options?.cwd??'.'),env:{...options?.env},inheritEnv:options?.inheritEnv??true,timeoutMs:options?.timeout===undefined?null:Math.ceil(options.timeout*1000)};
    let workspaceIdentity:string|null=null;let writeScope:WriteScope=fileEffect?.scope??{domain:'device-files',kind:'environment'};
-   const request=await this.serial(async()=>{if(this.closedOwners.has(binding.id+':'+binding.sdkConversationId))return failure('EXECUTION_STOPPED','此执行环境的所有者已经关闭');await this.reconcile();const saved=await this.owner().snapshot(Intent,key,context);let initialIdentity:string|null=null;if(!saved?.request){const position=await this.locations.inspect(binding.location);if(position.state!=='available'||!position.identity||binding.actualIdentity&&position.identity!==binding.actualIdentity)return failure('EXECUTION_LOCATION_CHANGED','原执行位置无法核验，未启动命令');initialIdentity=position.identity;}return api.commit(async tx=>{
+   const request=await this.serial(async()=>{if(this.closedOwners.has(binding.id+':'+binding.sdkConversationId))return failure('EXECUTION_STOPPED','此执行环境的所有者已经关闭');await this.reconcile();const saved=await this.owner().snapshot(Intent,key,context);let initialIdentity:string|null=null;if(!saved?.request){const position=await this.locations.inspect(binding.location);if(position.state!=='available'||!position.identity||binding.actualIdentity&&position.identity!==binding.actualIdentity)return failure('EXECUTION_LOCATION_CHANGED','无法确认工作区目录，命令没有运行');initialIdentity=position.identity;}return api.commit(async tx=>{
     const intent=await tx.doc(Intent,key,null),index=await tx.doc(Index);
     if(intent.request){if(!same(fixed,{command:intent.request.command,cwd:intent.request.cwd,env:intent.request.env,inheritEnv:intent.request.inheritEnv,timeoutMs:intent.request.timeoutMs})||intent.request.context.bindingId!==binding.id||intent.request.context.namespace!==identity.namespace)return failure('EXECUTION_INTENT_MISMATCH','同一工具调用的最终参数或位置已改变');if(!same(intent.writeScope??{domain:'device-files',kind:'environment'},writeScope)||intent.fileOperationId!==fileEffect?.fileOperationId)return failure('EXECUTION_INTENT_MISMATCH','同一工具调用的写入范围已经改变');workspaceIdentity=intent.workspaceIdentity;return copy(intent.request);}
-    if(Object.values(index.items).some(value=>value.state==='unknown'))return failure('UNRESOLVED_EXECUTION','存在结果不明的执行，不能换一个命令身份绕过核验');
+    if(Object.values(index.items).some(value=>value.state==='unknown'))return failure('UNRESOLVED_EXECUTION','上一条命令的结果还没确认，请等它确认后再运行新命令');
     const control=await this.options.authority.readControl(binding.controlProductId);
-    if(control.pendingAbort||control.generation<=control.stoppedThrough||context.abortSignal?.aborted)return failure('EXECUTION_STOPPED','控制代次已停止');
+    if(control.pendingAbort||control.generation<=control.stoppedThrough||context.abortSignal?.aborted)return failure('EXECUTION_STOPPED','会话已停止');
     const request:Request={executionId:randomUUID(),context:{productId:binding.controlProductId,sdkConversationId:api.conversationId,taskId:api.taskId,callId:api.callId,bindingId:binding.id,locationVersion:binding.location.version,controlGeneration:control.generation,namespace:identity.namespace},...fixed};
     intent.request=copy(request);intent.writeScope=copy(writeScope);if(fileEffect)intent.fileOperationId=fileEffect.fileOperationId;intent.workspaceIdentity=initialIdentity;workspaceIdentity=initialIdentity;index.items[request.executionId]={key,productId:binding.controlProductId,bindingId:binding.id,namespace:identity.namespace,state:'intent'};return request;
    },context,{persistence:{kind:'immediate'}}).then(request=>{if(!saved?.request)this.dispatching.add(request.executionId);return request;});});
@@ -270,7 +270,7 @@ export class ManagedExecution implements EffectAuthority {
     if(this.options.dataSaver)await acquireWriter();
     if(this.options.dataSaver)await this.policyRead(request,api,context,async()=>undefined);else await this.policy(request,api,context);
     const position=await this.locations.inspect(binding.location);
-    if(position.state!=='available'||!workspaceIdentity||position.identity!==workspaceIdentity)return failure('EXECUTION_LOCATION_CHANGED','执行位置已经改变，未启动命令');
+    if(position.state!=='available'||!workspaceIdentity||position.identity!==workspaceIdentity)return failure('EXECUTION_LOCATION_CHANGED','工作区目录变了，命令没有运行');
     try{receipt=this.receipt(await this.options.channel.request('start',{executionId:request.executionId,finalDigest:receipt.finalDigest}),request);}
     catch(error){
      // Only these explicit *pre-transport* native refusals prove start was not
@@ -280,7 +280,7 @@ export class ManagedExecution implements EffectAuthority {
     }
     await this.save(api,key,request,receipt);
    }
-   if(receipt.state==='not_started'&&receipt.neverStarted===true&&receipt.reason==='CANCELLED_BEFORE_ACCEPTANCE')return {ok:false,error:new ExecutionError('aborted','命令在接纳前已取消，执行端确认未开始')};
+   if(receipt.state==='not_started'&&receipt.neverStarted===true&&receipt.reason==='CANCELLED_BEFORE_ACCEPTANCE')return {ok:false,error:new ExecutionError('aborted','命令在开始前已取消，没有运行')};
    const decoders={stdout:new StreamDecoder(),stderr:new StreamDecoder()};let cursor=0,decodedBytes=0,newlines=0,endsWithNewline=true;
    const emit=(text:string,stream:'stdout'|'stderr')=>{if(!text)return;decodedBytes+=Buffer.byteLength(text);newlines+=text.split('\n').length-1;endsWithNewline=text.endsWith('\n');options?.onOutput?.(text,context,{stream});};
    while(true){
@@ -293,7 +293,7 @@ export class ManagedExecution implements EffectAuthority {
     await this.save(api,key,request,receipt,cursor);
     await this.options.boundary?.('output-checkpoint',copy(request));
     if(continuationEligibility(receipt)==='policy-interrupted')await this.holdPolicyInterrupted(request,api,context);
-    if(continuationEligibility(receipt)==='verify-external'){if(this.recovery)continue;return {ok:false,error:new ExecutionError('unknown','执行结果不明，保留原执行身份；不能自动重跑')};}
+    if(continuationEligibility(receipt)==='verify-external'){if(this.recovery)continue;return {ok:false,error:new ExecutionError('unknown','暂时不知道这条命令的结果，不会自动重跑；Termux 恢复后会继续确认')};}
     if(terminal.has(receipt.state)&&cursor===receipt.outputCursor){
      for(const stream of ['stdout','stderr'] as const)emit(decoders[stream].decode(),stream);
      const spillPath=options?.spill&&!receipt.captureIncomplete&&(decodedBytes>options.spill.afterBytes||newlines+(endsWithNewline?0:1)>options.spill.afterLines)?receipt.outputRef as string:undefined;
@@ -301,7 +301,7 @@ export class ManagedExecution implements EffectAuthority {
      await api.commit(async tx=>{const intent=await tx.doc(Intent,key,null);if(!intent.request||!same(intent.request,request))return failure('EXECUTION_INTENT_MISMATCH','结果确认身份已改变');delete intent.confirmationPending;},context,{persistence:{kind:'immediate'}});
      this.recovery?.changedConditions();
      if(receipt.state==='completed'&&!receipt.captureIncomplete)return {ok:true,value:{exitCode:receipt.exitCode,...(spillPath?{spillPath}:{})}};
-     const error=new ExecutionError(receipt.captureIncomplete?'unknown':receipt.cancelReason==='timeout'?'timeout':receipt.state==='not_started'?'spawn_error':'aborted','命令未完成执行或输出不完整');error.spillPath=spillPath;return {ok:false,error};
+     const error=new ExecutionError(receipt.captureIncomplete?'unknown':receipt.cancelReason==='timeout'?'timeout':receipt.state==='not_started'?'spawn_error':'aborted','命令没有运行完，或输出不完整');error.spillPath=spillPath;return {ok:false,error};
     }
     if(context.abortSignal?.aborted){onAbort();await cancelWait;}
     await new Promise(resolve=>setTimeout(resolve,20));
@@ -315,7 +315,7 @@ export class ManagedExecution implements EffectAuthority {
    }
    const sourceCode=error instanceof Error&&'code' in error&&typeof error.code==='string'&&/^[A-Z][A-Z0-9_]{0,63}$/.test(error.code)?error.code:undefined;
    const failureKind=sourceCode??(error instanceof TypeError?'JS_TYPE_ERROR':error instanceof ReferenceError?'JS_REFERENCE_ERROR':error instanceof RangeError?'JS_RANGE_ERROR':'UNCLASSIFIED');
-   return {ok:false,error:new ExecutionError('unknown',error instanceof ManagedExecutionError?error.message:`执行连接未确认结果，保留原身份等待核验（${failureKind}）`)};
+   return {ok:false,error:new ExecutionError('unknown',error instanceof ManagedExecutionError?error.message:`和 Termux 的连接中断了，暂时不知道命令有没有运行完（${failureKind}）。不会自动重跑；Termux 恢复后会继续确认结果`)};
   }finally{if(fixedRequest)this.dispatching.delete(fixedRequest.executionId);if(onAbort)context.abortSignal?.removeEventListener('abort',onAbort);}
  }
  async cleanup(binding:AdoptedBinding,context:Context){return this.serial(async()=>{
@@ -327,7 +327,7 @@ export class ManagedExecution implements EffectAuthority {
    await this.cancelRecorded(entry.key,request);const deadline=performance.now()+5000;
    for(;;){context.abortSignal?.throwIfAborted();const receipt=this.receipt(await this.options.channel.request('query',{executionId:request.executionId}),request);await this.owner().commit(async tx=>{const intent=await tx.doc(Intent,entry.key,null),index=await tx.doc(Index);if(!intent.request||!same(intent.request,request))return failure('EXECUTION_STORAGE_INCONSISTENT','停止身份已改变');if(Number(receipt.sequence??0)<Number(intent.receipt?.sequence??0))return;intent.receipt=copy(receipt);index.items[request.executionId].state=receipt.state;},BACKGROUND_CONTEXT,{persistence:{kind:'immediate'}});
     if(terminal.has(receipt.state)&&receipt.scopeConfirmed===true)break;
-    if(receipt.state==='unknown'||performance.now()>=deadline)return failure('EXECUTION_STOP_UNCONFIRMED','执行范围尚未确认停止，保留未决占用');await new Promise(resolve=>setTimeout(resolve,25));
+    if(receipt.state==='unknown'||performance.now()>=deadline)return failure('EXECUTION_STOP_UNCONFIRMED','还没确认命令已完全停止');await new Promise(resolve=>setTimeout(resolve,25));
    }
   }catch(error){unconfirmed??=error;}}
   try{await this.documentWrites?.cleanup(binding,context);}catch(error){unconfirmed??=error;}
@@ -336,7 +336,7 @@ export class ManagedExecution implements EffectAuthority {
  async list(productId:string,cursor?:unknown){await this.recover();const index=await this.owner().snapshot(Index,BACKGROUND_CONTEXT),entries=Object.entries(index?.items??{}).filter(([,entry])=>entry.productId===productId),executions:Receipt[]=[];const start=cursor===undefined?0:entries.findIndex(([id])=>id===cursor)+1;if(cursor!==undefined&&(!start||typeof cursor!=='string'))return failure('INVALID_ARGUMENT','执行列表位置已失效，请重新读取');const queued=new Set((await this.writes!.list()).filter(value=>value.state==='queued').map(value=>value.operationId));const page=entries.slice(start,start+20);for(const [id,entry] of page){const intent=await this.owner().snapshot(Intent,entry.key,BACKGROUND_CONTEXT);if(intent?.request&&queued.has(id))executions.push({executionId:id,state:'queued',source:'application',reason:'WRITER_QUEUED',context:copy(intent.request.context),namespace:intent.request.context.namespace,sequence:0});else if(intent?.receipt)executions.push(copy(intent.receipt));}return {executions,nextCursor:start+page.length<entries.length?page.at(-1)![0]:null};}
  async fileChanges(productId:string,cursor?:unknown){await this.recover();const files=await this.fileWrites.list(productId,cursor),untrackedExecutions=[];for(const [executionId,entry]of Object.entries((await this.owner().snapshot(Index,BACKGROUND_CONTEXT))?.items??{})){if(entry.productId!==productId)continue;const stored=await this.owner().snapshot(Intent,entry.key,BACKGROUND_CONTEXT);if(stored?.fileOperationId)continue;untrackedExecutions.push({executionId,state:entry.state,diff:{available:false,reason:'unknown_command_scope'}});}return {...files,documents:await this.documentWrites?.list(productId)??{changes:[],limited:false},untrackedExecutions:untrackedExecutions.slice(-20),untrackedLimited:untrackedExecutions.length>20};}
  async readDocument(binding:AdoptedBinding,api:ToolExecutionApi|undefined,resourceId:string,context:Context){if(!this.documentReads)throw new FileError('not_supported','原文件观察尚未就绪');return this.documentReads.read(binding,api,resourceId,context);}
- async writeDocument(binding:AdoptedBinding,api:ToolExecutionApi|undefined,args:DocumentWriteArguments,context:Context){if(!this.documentWrites)return failure('DOCUMENT_UNAVAILABLE','原件能力尚未就绪');return this.documentWrites.write(binding,api,args,context);}
+ async writeDocument(binding:AdoptedBinding,api:ToolExecutionApi|undefined,args:DocumentWriteArguments,context:Context){if(!this.documentWrites)return failure('DOCUMENT_UNAVAILABLE','手机文件功能还没准备好');return this.documentWrites.write(binding,api,args,context);}
  async writeFile(binding:AdoptedBinding,api:ToolExecutionApi|undefined,path:string,content:string|Uint8Array,context:Context,ordinal:number,mode:FileMutationMode='write',options:FileMutationOptions={}){const available=await this.files(binding,context);if(!available.ok)return available;return this.fileWrites.write(binding,api,path,content,context,ordinal,(argv,effect)=>this.run(binding,api,argv,{inheritEnv:effect.inheritEnv},context,ordinal,effect),mode,options);}
  async readOutput(productId:string,executionId:string,cursor:unknown){
   if(!Number.isSafeInteger(cursor)||Number(cursor)<0)return failure('INVALID_ARGUMENT','输出位置无效');
@@ -374,7 +374,7 @@ class ManagedEnvironment implements ExecutionEnv {
  exec(command:string|readonly string[],options:ShellExecOptions|undefined,context:Context){return this.owner.run(this.binding,this.api,command,options,context,++this.ordinal);}
  absolutePath:FileSystem['absolutePath']=async path=>({ok:true,value:posix.resolve(this.cwd,path)});
  joinPath:FileSystem['joinPath']=async parts=>({ok:true,value:posix.join(...parts)});
- private unsupported=async():Promise<any>=>({ok:false,error:new FileError('not_supported','文件能力尚未就绪')});
+ private unsupported=async():Promise<any>=>({ok:false,error:new FileError('not_supported','Termux 文件功能还没准备好')});
  readBinaryFile:FileSystem['readBinaryFile']=async(path,context)=>{const files=await this.owner.files(this.binding,context);if(!files.ok)return files;const raw=await this.owner.readBinary(posix.resolve(this.cwd,path),this.id,context);return !raw.ok&&raw.error.code==='not_supported'?files.value.readBinaryFile(path,context):raw;};
  readTextFile:FileSystem['readTextFile']=async(path,context)=>{const result=await this.readBinaryFile(path,context);return result.ok?{ok:true,value:Buffer.from(result.value).toString('utf8')}:result;};
  openTextLineReader:FileSystem['openTextLineReader']=async(path,context)=>{const files=await this.owner.files(this.binding,context);return files.ok?files.value.openTextLineReader(path,context):files;};

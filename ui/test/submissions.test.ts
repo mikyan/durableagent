@@ -76,7 +76,7 @@ it('commits an immutable native intent before SDK admission and retry cannot sub
   const submissions=new SubmissionCoordinator(()=>client,()=>true,()=>{},async()=>{});
   try{
     await submissions.create(frozen,1,native.read('one').submissionContext!);
-    const first=submissions.view('one').items[0];expect(first.durable).toBe('saved');expect(first.error).toContain('尚未收到确认');
+    const first=submissions.view('one').items[0];expect(first.durable).toBe('saved');expect(first.error).toContain('没有收到回应');
     native.drafts.set('one',{...native.read('one'),revision:3,stateVersion:3,text:'后来的另一份草稿'});
     await submissions.retry(first.intentId);
     expect(submissions.view('one').items[0].status?.accepted).toBe(true);

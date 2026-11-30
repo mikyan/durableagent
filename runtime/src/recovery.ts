@@ -7,7 +7,7 @@ export type RecoveryStatus={phase:'waiting';reason:'network-offline'|'network-un
 export type RecoveryProjection={conversations:{id:string;phase:string;recovery?:RecoveryStatus}[];completions:{identity:string;conversationId:string}[]};
 export type RecoveryHost={conditions():Promise<RecoveryConditions>;subscribe(listener:()=>void):()=>void;publishWake(wake:Wake):Promise<void>;publishProjection?:(value:RecoveryProjection)=>Promise<void>;probe?:(workId:string)=>Promise<{allowed:boolean;used:number;at?:number;exhausted?:boolean}>;now?:()=>number};
 export class RecoveryError extends Error {constructor(readonly code:string,message:string){super(message);}}
-export async function recoveryPreflight(host:RecoveryHost){const facts=await host.conditions();if(!facts.userUnlocked)throw new RecoveryError('HOST_LOCKED','等待设备首次解锁，尚未打开会话运行存储');}
+export async function recoveryPreflight(host:RecoveryHost){const facts=await host.conditions();if(!facts.userUnlocked)throw new RecoveryError('HOST_LOCKED','开机后请先解锁一次手机');}
 
 /** Eligibility only. The SDK owns task identity, scheduling, retries and cancellation. */
 export class Recovery {
@@ -35,7 +35,7 @@ export class Recovery {
   try{for(;;){
    if(this.closed||signal?.aborted)throw Error('恢复等待已结束');
    const version=this.version,conditions=await this.host.conditions();
-   const status:RecoveryStatus|undefined=!conditions.userUnlocked?{phase:'waiting',reason:'first-unlock',message:'等待设备首次解锁'}:conditions.network==='available'?undefined:{phase:'waiting',reason:conditions.network==='offline'?'network-offline':'network-unknown',message:conditions.network==='offline'?'网络不可用，等待恢复后继续':'网络状态尚未确认，等待核验'};
+   const status:RecoveryStatus|undefined=!conditions.userUnlocked?{phase:'waiting',reason:'first-unlock',message:'等待设备首次解锁'}:conditions.network==='available'?undefined:{phase:'waiting',reason:conditions.network==='offline'?'network-offline':'network-unknown',message:conditions.network==='offline'?'网络不可用，等待恢复后继续':'网络状态未知，等待网络恢复'};
    if(!status)return;
    if(productId){const prior=this.waiting.get(productId);this.waiting.set(productId,status);if(prior?.reason!==status.reason)this.publish();}
    await this.changed(version,signal);
@@ -51,13 +51,13 @@ export class Recovery {
    try{budget=await this.host.probe?.(workId)??{allowed:false,used:0,exhausted:true};}
    catch(error){
     if(typeof error!=='object'||error===null||!('code'in error)||error.code!=='HOST_RECOVERY_UNAVAILABLE')throw error;
-    const status:RecoveryStatus={phase:'waiting',reason:'external-unconfirmed',message:'恢复核验记录暂不可用，保留原执行身份等待记录可用后核验'};
+    const status:RecoveryStatus={phase:'waiting',reason:'external-unconfirmed',message:'暂时读不到恢复记录，稍后会自动重试'};
     const old=this.waiting.get(productId);this.waiting.set(productId,status);if(JSON.stringify(old)!==JSON.stringify(status))this.publish();
     // Native metadata unavailability is not permission to return an unsafe tool
     // result. No external query or model attempt is spent by this local wait.
     await this.changed(version,signal,(this.host.now?.()??Date.now())+1000);continue;
    }
-   const status:RecoveryStatus={phase:'waiting',reason:'external-unconfirmed',message:budget.exhausted?'外部结果仍未确认，自动核验额度已用完；保留原工作等待人工核验':'外部结果尚未确认，保留原执行身份等待核验',used:budget.used,limit:5,...(!budget.exhausted&&budget.at!==undefined?{nextAt:budget.at}:{})};
+   const status:RecoveryStatus={phase:'waiting',reason:'external-unconfirmed',message:budget.exhausted?'多次尝试后仍无法确认命令结果，已暂停。请打开 Termux 后在“命令”里刷新状态':'命令结果还没确认，Termux 恢复后会继续',used:budget.used,limit:5,...(!budget.exhausted&&budget.at!==undefined?{nextAt:budget.at}:{})};
    const old=this.waiting.get(productId);this.waiting.set(productId,status);if(JSON.stringify(old)!==JSON.stringify(status))this.publish();
    if(budget.allowed){try{await probe();}catch(error){if(signal?.aborted)throw error;}if(await verified())return;}
    await this.changed(version,signal,budget.exhausted?undefined:budget.at);

@@ -116,8 +116,8 @@ class ExtensionApplicationTest {
             for(index in 0 until 26){send(wire,id,"分页记录 $index 北京🌍");settled(wire,id)};assertEquals(26,count(wire,false));val stored=history(wire,id).toString()
             page!!.close();page=null;wire.closeHost();wire.close();mode="hang";wire=Wire(mode,run);wire.ready();page=launch(mode,run);ready(page!!)
             send(wire,id,"保持运行的输入");until("live run"){wire.call("open",target(id)).optString("phase")=="running"}
-            click(page!!,"[data-testid=open-extensions]");click(page!!,"[data-testid=toggle-timeline]");until("actual mounted"){js(page!!,"document.body.textContent.includes('本页已挂载')")=="true"}
-            assertEquals("true",js(page!!,"document.querySelector('[data-extension-id=timeline]').textContent.includes('无需 Agent 贡献')"));assertEquals("true",js(page!!,"document.querySelector('[data-extension-id=routing]').textContent.includes('SDK 已安装：app.routing')"))
+            click(page!!,"[data-testid=open-extensions]");click(page!!,"[data-testid=toggle-timeline]");until("actual mounted"){js(page!!,"document.body.textContent.includes('已打开')")=="true"}
+            assertEquals("true",js(page!!,"document.querySelector('[data-extension-id=timeline]').textContent.includes('不需要 Agent 部分')"));assertEquals("true",js(page!!,"document.querySelector('[data-extension-id=routing]').textContent.includes('SDK 已安装：app.routing')"))
             until("older page button"){js(page!!,"[...document.querySelectorAll('.timeline button')].some(e=>e.textContent==='加载更早记录'&&!e.disabled)")=="true"};js(page!!,"[...document.querySelectorAll('.timeline button')].find(e=>e.textContent==='加载更早记录').click()")
             until("all timeline rows"){js(page!!,"document.querySelectorAll('.timeline [data-entry-id]').length===53")=="true"};assertEquals("true",js(page!!,"document.querySelector('.timeline').textContent.includes('分页记录 0 北京🌍')"))
             click(page!!,"[data-testid=toggle-timeline]");assertEquals("false",js(page!!,"!!document.querySelector('[data-testid=extension-timeline]')"));assertEquals("running",wire.call("open",target(id)).getString("phase"));assertEquals(1,count(wire,false))

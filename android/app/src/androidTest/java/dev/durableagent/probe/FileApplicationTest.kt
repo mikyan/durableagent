@@ -72,7 +72,7 @@ class FileApplicationTest {
             }
             send(page,"EXEC_CONFORMANCE_SETUP",wire,id);until{
                 val value=wire.call("open",target(id));val text=texts(value)
-                assertFalse("EXEC_CONFORMANCE_SETUP reproduced the reported unconfirmed execution connection; run=$run conversation=$id phase=${value.optString("phase")}",text.contains("执行连接未确认结果，保留原身份等待核验"))
+                assertFalse("EXEC_CONFORMANCE_SETUP reproduced the reported unconfirmed execution connection; run=$run conversation=$id phase=${value.optString("phase")}",text.contains("和 Termux 的连接中断了，暂时不知道命令有没有运行完"))
                 value.optString("phase")=="done"&&text.contains("conformance-directories-ready")
             }
             val names=listOf("binary reader reads byte ranges of the opened file","binary reader scans lines like decoding the whole file","binary reader keeps reading the file it opened after a rename","directory reader refuses missing paths and files")

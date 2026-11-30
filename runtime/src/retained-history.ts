@@ -33,6 +33,6 @@ export class RetainedHistory {
   const page=await this.storage.scanEntries({conversationId:product.sdkId as ConversationId,order:'descending'},size,position,context);
   return {items:[...page.items].reverse().flatMap(entry=>this.messages(entry)),...(page.next?{next:Buffer.from(JSON.stringify({id,readOnly:true,cursor:page.next})).toString('base64url')}:{})};
  }
- async snapshot(id:string):Promise<ConversationSnapshot>{const page=await this.history(id,undefined,30);return {id,revision:++this.revision,conversation:this.summary(this.product(id)),entries:page.items,phase:'waiting',storedSeq:null,reason:'仅展示可核验的保留历史；版本不兼容，运行和新发送保持关闭。'};}
+ async snapshot(id:string):Promise<ConversationSnapshot>{const page=await this.history(id,undefined,30);return {id,revision:++this.revision,conversation:this.summary(this.product(id)),entries:page.items,phase:'waiting',storedSeq:null,reason:'数据版本不兼容，只能查看历史，不能发送新消息。'};}
  close(){return this.storage.close(context);}
 }

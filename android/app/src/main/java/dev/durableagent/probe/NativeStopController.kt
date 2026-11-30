@@ -14,11 +14,11 @@ object NativeStopController {
         val control=NativeInputStore(context,NativeInputBridge.namespace(mode,run)).use{it.requestStop(request)}
         // The commit is the acknowledgement. OS service-start refusal cannot undo that fact.
         runCatching{resume(context,mode,run)}
-        publish(context,mode,run,control,"停止请求已保存，正在核验")
+        publish(context,mode,run,control,"正在停止…")
         return control
     }
     fun resume(context:Context,mode:String,run:String?){context.startForegroundService(Intent(context,NativeStopService::class.java).putExtra("mode",mode).putExtra("run",run))}
-    fun publish(context:Context,mode:String,run:String?,control:JSONObject,message:String="原生停止入口，不依赖会话界面"){
+    fun publish(context:Context,mode:String,run:String?,control:JSONObject,message:String="在通知栏随时停止正在运行的会话"){
         val manager=context.getSystemService(NotificationManager::class.java);channel(manager)
         val identity=NativeInputBridge.namespace(mode,run)+":"+control.getString("id")
         val title=runCatching{NativeInputStore(context,NativeInputBridge.namespace(mode,run)).use{it.conversationTitle(control.getString("id"))}}.getOrDefault("会话").replace(Regex("[\\u0000-\\u001f]")," ").take(60)
@@ -34,5 +34,5 @@ object NativeStopController {
         runCatching{manager.notify(identity,18011,builder.build())}
     }
     internal const val CHANNEL="native-stop"
-    internal fun channel(manager:NotificationManager){manager.createNotificationChannel(NotificationChannel(CHANNEL,"原生停止控制",NotificationManager.IMPORTANCE_LOW))}
+    internal fun channel(manager:NotificationManager){manager.createNotificationChannel(NotificationChannel(CHANNEL,"会话停止按钮",NotificationManager.IMPORTANCE_LOW))}
 }
