@@ -12,7 +12,7 @@ it('explains manual Termux reopening after an asynchronous force-stop error with
  const execution=new ExecutionCoordinator(()=>client,()=>{});
  try{
   await execution.refresh('conversation');await execution.query('retained');
-  expect(execution.view().error).toBe('Termux 已被系统强行停止。请手动打开 Termux 一次，再返回本应用；无需重新初始化。');
+  expect(execution.view().error).toBe('Termux 被系统或你手动“强行停止”了。请打开 Termux 一次，再回到这里，不需要重新设置。');
   expect(execution.view().rows).toEqual([row]);
   expect(requests.map(request=>request.method)).toEqual(['execution.list','execution.query']);
  }finally{client.dispose();}
@@ -28,8 +28,8 @@ it('asks for explicit source verification without reconnecting or changing a ret
  const execution=new ExecutionCoordinator(()=>client,()=>{});
  try{
   await execution.refresh('conversation');await execution.query('retained');
-  expect(execution.view().error).toContain('当前 Termux 安装包的来源尚未确认');
-  expect(execution.view().error).toContain('联网后点击“连接执行环境”');
+  expect(execution.view().error).toContain('还没确认这个 Termux 是官方版本');
+  expect(execution.view().error).toContain('连上网络后点“连接 Termux”');
   expect(execution.view().rows).toEqual([row]);
   expect(requests.map(request=>request.method)).toEqual(['execution.list','execution.query']);
   await execution.connect();
@@ -39,12 +39,12 @@ it('asks for explicit source verification without reconnecting or changing a ret
 });
 
 it.each([
- ['TERMUX_SOURCE_UNAVAILABLE','暂时无法获取官方发行记录','联网后重试'],
- ['TERMUX_SOURCE_UNSUPPORTED','暂不支持此 Termux 安装来源或打包形式','保留现有 Termux'],
- ['TERMUX_CAPABILITY_UNSUPPORTED','外部命令接口不兼容','核对安装渠道与版本'],
- ['TERMUX_MISSING','尚未安装 Termux','官方发布页'],
- ['TERMUX_PERMISSION_REQUIRED','尚未取得 Termux 命令执行授权','连接执行环境'],
- ['SETUP_REQUIRED','尚未完成执行环境初始化','复制初始化命令'],
+ ['TERMUX_SOURCE_UNAVAILABLE','无法确认 Termux 是否官方版本','检查网络后重试'],
+ ['TERMUX_SOURCE_UNSUPPORTED','不是 GitHub 或 F-Droid 的官方版本','请不要直接卸载'],
+ ['TERMUX_CAPABILITY_UNSUPPORTED','不支持被其他应用调用','GitHub 或 F-Droid'],
+ ['TERMUX_MISSING','还没有安装 Termux','GitHub 或 F-Droid'],
+ ['TERMUX_PERMISSION_REQUIRED','还没有允许本应用使用 Termux','连接 Termux'],
+ ['SETUP_REQUIRED','还没有完成设置','复制设置命令'],
 ])('explains %s separately without presenting a failed connection as ready',async(code,reason,nextStep)=>{
  const client=new ApplicationClient({postMessage:json=>{
   const request:ApplicationRequest=JSON.parse(json);
@@ -68,8 +68,8 @@ it('keeps an explicitly requested connection pending while source verification a
 });
 
 it.each([
- ['BOOTSTRAP_PROTOCOL_MISMATCH','握手协议或响应无法确认','核对本应用与执行端是否为配套发布版本'],
- ['INSTANCE_MISMATCH','无法确认执行端身份','确认连接的是原有 Termux 执行环境'],
+ ['BOOTSTRAP_PROTOCOL_MISMATCH','版本不匹配','更新到最新版本'],
+ ['INSTANCE_MISMATCH','不是之前配对的那个 Termux','没有被重装或清空'],
 ])('explains %s while preserving retained executions and pairing',async(code,reason,nextStep)=>{
  const requests:ApplicationRequest[]=[],row={executionId:'retained',state:'completed',sequence:3};
  const client=new ApplicationClient({postMessage:json=>{
@@ -81,7 +81,7 @@ it.each([
   await execution.refresh('conversation');await execution.connect();
   expect(execution.view().connected).toBe(false);expect(execution.view().connecting).toBe(false);
   expect(execution.view().error).toContain(reason);expect(execution.view().error).toContain(nextStep);
-  expect(execution.view().error).toContain('保留现有配对和执行记录');expect(execution.view().error).toContain('不要重新初始化');
+  expect(execution.view().error).toContain('已有记录都还在');expect(execution.view().error).toContain('不需要重新设置');
   expect(execution.view().rows).toEqual([row]);
   expect(requests.map(request=>request.method)).toEqual(['execution.list','execution.connect']);
  }finally{client.dispose();}
@@ -137,7 +137,7 @@ it('uses the independent native route to connect, query and cancel without submi
   expect(execution.view().rows[0]).toMatchObject({state:'unknown',source:'application'});
   await execution.query('known-execution');await execution.cancel('known-execution');
   expect(execution.view().rows[0].state).toBe('stop_requested');
-  expect(execution.view().notice).toContain('等待确认');
+  expect(execution.view().notice).toContain('正在取消');
   expect(requests.map(request=>request.method)).toEqual(['execution.copySetup','execution.connect','execution.list','execution.query','execution.list','execution.cancel','execution.list']);
   expect(requests[0].payload).toEqual({});expect(requests[1].payload).toEqual({});
   expect(requests[5].payload).toEqual({executionId:'known-execution'});

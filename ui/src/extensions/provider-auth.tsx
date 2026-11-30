@@ -19,7 +19,7 @@ export function ProviderLogin({controller,target,authType,onClose}:{controller:C
       const value=await controller.authenticateProvider({...input,target,sessionId:current.current?.id});
       adopt(value);
       if(value.state==='completed'&&alive.current)void controller.loadModels();
-    }catch{if(alive.current)setError('登录步骤尚未确认。请刷新登录状态，或取消后重试。');}
+    }catch{if(alive.current)setError('没有确认登录状态，请刷新或取消后重试。');}
     finally{pending.current=false;if(alive.current)setBusy(false);}
   }
   useEffect(()=>{
@@ -35,7 +35,7 @@ export function ProviderLogin({controller,target,authType,onClose}:{controller:C
       if(!alive.current){cancel(value);return;}
       adopt(value);if(value.state==='completed')void controller.loadModels();
       if(unfinished(value))timer=setTimeout(poll,1000);
-    },()=>{if(alive.current)setError('登录尚未开始。请返回后重试。');}).finally(()=>{pending.current=false;if(alive.current)setBusy(false);});
+    },()=>{if(alive.current)setError('登录没有开始，请返回后重试。');}).finally(()=>{pending.current=false;if(alive.current)setBusy(false);});
     const clearOnHide=()=>clear();window.addEventListener('pagehide',clearOnHide);
     return()=>{alive.current=false;clearTimeout(timer);clear();window.removeEventListener('pagehide',clearOnHide);if(current.current)cancel(current.current);};
   },[controller,target,authType]);
@@ -53,9 +53,9 @@ export function ProviderLogin({controller,target,authType,onClose}:{controller:C
       <button className="secondary-button" type="submit" disabled={busy}>继续</button>
     </form>}
     {session?.state==='failed'&&<p className="settings-error" role="alert">{session.error?.message??'登录未完成，请重新开始。'}</p>}
-    {session?.state==='completed'&&<p className="settings-notice" role="status">凭据已保存。可以返回选择模型。</p>}
+    {session?.state==='completed'&&<p className="settings-notice" role="status">登录成功，可以返回选择模型了。</p>}
     {session?.state==='cancelled'&&<p className="settings-hint">登录已取消。</p>}
-    {(!session||unfinished(session))&&<div className="auth-progress" role="status"><span>{busy?'正在确认登录步骤…':prompt?'等待输入':'等待登录完成…'}</span>{session&&<button className="text-button" disabled={busy} onClick={()=>void action({operation:'status'})}>刷新登录状态</button>}</div>}
-    <p className="settings-hint">凭据只保存在此设备的加密存储中。登录不会改变当前会话的模型选择。</p>
+    {(!session||unfinished(session))&&<div className="auth-progress" role="status"><span>{busy?'请稍候…':prompt?'等待输入':'等待登录完成…'}</span>{session&&<button className="text-button" disabled={busy} onClick={()=>void action({operation:'status'})}>刷新登录状态</button>}</div>}
+    <p className="settings-hint">登录信息加密保存在本机。</p>
   </section>;
 }

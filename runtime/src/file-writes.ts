@@ -18,7 +18,7 @@ const Intent=defineDocFamily({kind:'app.managed-file-intent',version:1,scope:'se
 const Index=defineDoc({kind:'app.managed-file-index',version:1,scope:'session',initial:()=>({items:{} as Record<string,{key:string;productId:string;bindingId:string}>}),checkpointWhen:()=>false});
 const copy=<T>(value:T):T=>JSON.parse(JSON.stringify(value));
 const same=(left:unknown,right:unknown)=>JSON.stringify(canonical(left))===JSON.stringify(canonical(right));
-const unknown=(path:string)=>new FileError('unknown','原文件写入尚未取得匹配的完整回执；保留原身份等待核验',path);
+const unknown=(path:string)=>new FileError('unknown','暂时不知道文件有没有写完，不会自动重写；Termux 恢复后会继续确认',path);
 const sha=(data:Uint8Array)=>createHash('sha256').update(data).digest('hex');
 const contentIdentity=(fixed:Fixed)=>({digest:fixed.contentDigest??sha(Buffer.from(fixed.data??'','base64')),size:fixed.totalBytes??Buffer.from(fixed.data??'','base64').length});
 const expectedIdentity=(fixed:Fixed,plan:Record<string,any>|null)=>{if((fixed.mode??'write')==='write')return contentIdentity(fixed);const value=plan?.expectedAfter;if(!value||!Number.isSafeInteger(value.size)||value.size<0||value.size>16777216||typeof value.sha256!=='string'||!/^[a-f0-9]{64}$/.test(value.sha256))throw unknown(fixed.path);return {size:value.size,digest:value.sha256};};
@@ -67,7 +67,7 @@ export class FileWrites{
    if(execution.executionId!==current.executionId||execution.requestDigest!==current.executionDigest||execution.namespace!==fixed.namespace)throw unknown(absolute);
    if(!(await this.evidence(fixed.operationId,execution)).scopeConfirmed)throw unknown(absolute);
    return {ok:true,value:undefined};
-  }catch(error){return {ok:false,error:context.abortSignal?.aborted?new FileError('aborted','文件写入等待已停止；已开始的效果仍按回执核验',absolute):error instanceof FileError?error:unknown(absolute)};}
+  }catch(error){return {ok:false,error:context.abortSignal?.aborted?new FileError('aborted','已停止等待文件写入；已经开始的写入仍会确认结果',absolute):error instanceof FileError?error:unknown(absolute)};}
  }
  async remember(operationId:string,execution:FileExecutionIdentity):Promise<FileEffectIdentity>{
   const entry=(await this.owner().snapshot(Index,BACKGROUND_CONTEXT))?.items[operationId],stored=entry?await this.owner().snapshot(Intent,entry.key,BACKGROUND_CONTEXT):undefined;if(!stored?.fixed)throw Error('FILE_STORAGE_INCONSISTENT');const fixed=copy(stored.fixed);

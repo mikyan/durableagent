@@ -36,7 +36,7 @@ it('the registered real application enables React create/send and reopens the sa
     await waitFor(()=>expect(input.disabled).toBe(false));
     fireEvent.change(input,{target:{value:'只接受一次的真实核心输入'}});
     fireEvent.click(screen.getByRole('button',{name:'发送消息'}));
-    expect(await screen.findByText('回复已保存',{}, {timeout:10000})).toBeTruthy();
+    await waitFor(()=>expect(screen.getByTestId('conversation-status').getAttribute('data-phase')).toBe('done'),{timeout:10000});
     expect(screen.getByText('你好🌍')).toBeTruthy();
     const originalId=controller.snapshot().activeId;
     expect(modelRequests).toBe(1);
@@ -71,8 +71,8 @@ it('repairs a lost native ACK through the real SDK receipt without resubmission 
     await app.start();render(createElement(App,{controller}));fireEvent.click(await screen.findByRole('button',{name:'新建会话'}));
     const input=await screen.findByRole('textbox',{name:'消息'});await waitFor(()=>expect(input.disabled).toBe(false));
     fireEvent.change(input,{target:{value:'相同正文也必须分次'}});fireEvent.click(screen.getByRole('button',{name:'发送消息'}));
-    expect(await screen.findByText('回复已保存',{}, {timeout:10000})).toBeTruthy();
-    const repair=await screen.findByRole('button',{name:'补齐本机发送确认'}),first=[...native.intents.values()][0];
+    await waitFor(()=>expect(screen.getByTestId('conversation-status').getAttribute('data-phase')).toBe('done'),{timeout:10000});
+    const repair=await screen.findByRole('button',{name:'同步发送状态'}),first=[...native.intents.values()][0];
     expect(first.delivery).toBe('uncertain');expect(first.receipt).toBeUndefined();expect(modelRequests).toBe(1);
     fireEvent.change(input,{target:{value:'确认晚到之前的新草稿'}});await waitFor(()=>expect(native.read(first.id).text).toBe('确认晚到之前的新草稿'));
     fireEvent.click(repair);await waitFor(()=>expect(native.intents.get(first.intentId).delivery).toBe('acknowledged'));

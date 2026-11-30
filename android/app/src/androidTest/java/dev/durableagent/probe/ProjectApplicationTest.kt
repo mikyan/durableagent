@@ -133,7 +133,7 @@ class ProjectApplicationTest {
             until{draftState=js(page!!,"document.querySelector('[data-testid=draft-status]')?.dataset.state");if(draftState=="\"failed\"")error(js(page!!,"document.querySelector('.draft-error')?.textContent"));draftState=="\"conflict\""||draftState=="\"saved\""&&observer.draft(productId).getString("text")==secondText}
             assertEquals("true",js(page!!,"document.querySelector('[data-testid=message-input]').value===${JSONObject.quote(secondText)}"))
             if(draftState=="\"conflict\""){
-                assertEquals("true",js(page!!,"(()=>{const button=[...document.querySelectorAll('.draft-recovery button')].find(e=>e.textContent==='保留本地内容并重试');if(!button||button.disabled)return false;button.click();return true;})()"))
+                assertEquals("true",js(page!!,"(()=>{const button=[...document.querySelectorAll('.draft-recovery button')].find(e=>e.textContent==='用我现在的内容覆盖');if(!button||button.disabled)return false;button.click();return true;})()"))
                 recoveredDraftConflict=true
             }
             until{js(page!!,"document.querySelector('[data-testid=draft-status]')?.dataset.state==='saved'")=="true"&&observer.draft(productId).getString("text")==secondText}

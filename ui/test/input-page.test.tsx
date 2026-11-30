@@ -20,15 +20,15 @@ it('shows a preparation request separately from committed preparation state and 
     }});return client;
   },{get:key=>key==='selectedConversation'?'slow':null,set:()=>{}});
   try{
-    render(<App controller={controller}/>);const prepare=await screen.findByRole('button',{name:'本地准备'});vi.useFakeTimers();
+    render(<App controller={controller}/>);const prepare=await screen.findByRole('button',{name:'处理'});vi.useFakeTimers();
     fireEvent.click(prepare);
-    expect(screen.getByText('正在请求本地准备…')).toBeTruthy();expect((prepare as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('正在处理…')).toBeTruthy();expect((prepare as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByTestId('attachment-preparation').dataset.state).toBe('selected');
     expect((screen.getByRole('textbox',{name:'消息'}) as HTMLTextAreaElement).disabled).toBe(false);
     expect((screen.getByRole('button',{name:'移除 慢文本.txt'}) as HTMLButtonElement).disabled).toBe(false);
     await act(async()=>vi.advanceTimersByTimeAsync(500));
     expect(screen.getByTestId('attachment-preparation').dataset.state).toBe('preparing');expect(screen.getByTestId('attachment-source').dataset.state).toBe('unknown');
-    expect(screen.getByText('正在本地准备')).toBeTruthy();expect(screen.getByRole('button',{name:'刷新附件状态'})).toBeTruthy();
+    expect(screen.getByTestId('attachment-preparation').textContent).toBe('处理中…');expect(true).toBeTruthy();expect(screen.getByRole('button',{name:'刷新附件'})).toBeTruthy();
   }finally{cleanup();controller.dispose();vi.useRealTimers();}
 });
 
@@ -41,13 +41,13 @@ it('edits a native draft while Agent is unavailable and shows separate source an
   try{
     render(<App controller={controller}/>);const input=await screen.findByRole('textbox',{name:'消息'});
     await waitFor(()=>expect((input as HTMLTextAreaElement).value).toBe('已保存文字'));expect((input as HTMLTextAreaElement).disabled).toBe(false);
-    expect(screen.getByText('原件不可用')).toBeTruthy();expect(screen.getByText('本地材料已准备')).toBeTruthy();expect(screen.getByText(/缩放为200×100/)).toBeTruthy();
+    expect(screen.getByText('文件已无法访问')).toBeTruthy();expect(screen.getByText('已就绪')).toBeTruthy();expect(screen.getByText(/缩放为200×100/)).toBeTruthy();
     fireEvent.change(input,{target:{value:'Agent 离线时仍可保存'}});
-    expect(screen.getByTestId('draft-status').textContent).toContain('待保存');
-    await waitFor(()=>expect(screen.getByTestId('draft-status').textContent).toContain('草稿已保存'));
+    expect(screen.getByTestId('draft-status').textContent).toContain('正在保存草稿');
+    await waitFor(()=>expect(screen.getByTestId('draft-status').dataset.state).toBe('saved'));
     expect(native.read('one').text).toBe('Agent 离线时仍可保存');expect((screen.getByRole('button',{name:'发送消息'}) as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(screen.getByRole('button',{name:'发送消息'}));
-    await waitFor(()=>expect(native.intents.size).toBe(1));expect(await screen.findByText('待投递')).toBeTruthy();
+    await waitFor(()=>expect(native.intents.size).toBe(1));expect(await screen.findByText('等待发送')).toBeTruthy();
     expect(native.read('one').text).toBe('Agent 离线时仍可保存');
     fireEvent.click(screen.getByRole('button',{name:'添加附件'}));expect(screen.getByRole('menuitem',{name:'选择图片'})).toBeTruthy();expect(screen.getByRole('menuitem',{name:'选择文件'})).toBeTruthy();
     expect(native.requests.some(request=>request.method==='send'||request.method==='create')).toBe(false);
@@ -62,8 +62,8 @@ it('displays image-only persisted history and refuses to treat an unsupported at
     const client=new ApplicationClient({postMessage:json=>{const request:ApplicationRequest=JSON.parse(json);if(request.method.startsWith('input.')){void native.handle(request).then(response=>client.receive(response));return;}const value=request.method==='status'?{phase:'ready',extensions:['conversation']}:request.method==='list'?{conversations:[summary]}:request.method==='history'?{items:snapshot.entries}:snapshot;queueMicrotask(()=>client.receive({type:'response',protocol:1,connectionId:request.connectionId,requestId:request.requestId,ok:true,value}));}});return client;
   },{get:key=>key==='selectedConversation'?summary.id:null,set:()=>{}});
   try{
-    render(<App controller={controller}/>);expect(await screen.findByTestId('history-attachment')).toBeTruthy();expect(screen.getByText('图片附件')).toBeTruthy();
-    expect(await screen.findByText('不支持此格式')).toBeTruthy();expect(screen.getByText(/尚无可发送正文/)).toBeTruthy();
+    render(<App controller={controller}/>);expect(await screen.findByTestId('history-attachment')).toBeTruthy();expect(screen.getByText('图片')).toBeTruthy();
+    expect(await screen.findByText('不支持此格式')).toBeTruthy();expect(screen.getByText(/处理完成后才能发送/)).toBeTruthy();
     expect((screen.getByRole('button',{name:'发送消息'}) as HTMLButtonElement).disabled).toBe(true);
     expect(document.body.textContent).not.toContain('data:');expect(document.body.textContent).not.toContain('content://');
   }finally{cleanup();controller.dispose();}

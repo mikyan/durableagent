@@ -58,20 +58,20 @@ class ExecutionApplicationTest {
             send(page,"EXEC_CANCEL")
             var executionId=""
             until{val rows=records(wire,id);if(rows.length()!=1)return@until false;executionId=rows.getJSONObject(0).getString("executionId");rows.getJSONObject(0).optString("state")=="running"}
-            button(page,"查看本会话执行")
+            button(page,"查看本会话的命令")
             until{js(page,"document.querySelector('[data-testid=execution-row]')?.dataset.state==='running'")=="true"}
             // Observe the actual public native responses while keeping React's receiver intact.
             js(page,"window.__busyExecutionReceipts=[];{const original=window.__durableReceive;window.__durableReceive=value=>{if(value.ok&&value.value?.executionId===${JSONObject.quote(executionId)})window.__busyExecutionReceipts.push(value.value);original(value)}}")
             wire.client.control(34,"15000")
             until{val value=wire.busyState();value.getLong("started")>0&&value.getLong("ended")==0L}
-            button(page,"核验状态")
+            button(page,"查看最新状态")
             until(6000){js(page,"window.__busyExecutionReceipts.some(x=>x.state==='running')")=="true"}
             val queryBarrier=wire.busyState()
             assertEquals("Native query must finish while the Node owner is still busy",0L,queryBarrier.getLong("ended"))
-            button(page,"取消本次执行")
+            button(page,"取消")
             until(8000){
                 if(js(page,"window.__busyExecutionReceipts.some(x=>x.state==='stopped'&&x.scopeConfirmed===true)")=="true")true
-                else{js(page,"(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent==='核验状态');if(b&&!b.disabled)b.click()})()");false}
+                else{js(page,"(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent==='查看最新状态');if(b&&!b.disabled)b.click()})()");false}
             }
             val stoppedBarrier=wire.busyState()
             assertEquals("Confirmed scope stop must finish before the real busy loop ends",0L,stoppedBarrier.getLong("ended"))
@@ -127,11 +127,11 @@ class ExecutionApplicationTest {
         try{
             wire.ready();ready(page);click(page,"[data-testid=create-conversation]");until{wire.call("list").getJSONArray("conversations").length()==1};val id=wire.call("list").getJSONArray("conversations").getJSONObject(0).getString("id")
             val catalog=wire.call("projects.get",target(id));assertTrue(catalog.getJSONObject("selection").isNull("projectId"));assertEquals("/data/data/com.termux/files/home/.local/share/durableagent-execution/workspace",catalog.getJSONArray("workspaces").getJSONObject(0).getString("path"))
-            send(page,"EXEC_SUCCESS");val success=completed(wire,id,1);assertEquals("completed",success.getString("state"));assertEquals(0,success.getInt("exitCode"));assertTrue(entriesText(wire.call("open",target(id))).contains("Termux SDK 世界"));button(page,"查看本会话执行");until{js(page,"document.querySelector('[data-testid=execution-row]')?.dataset.state==='completed'")=="true"}
+            send(page,"EXEC_SUCCESS");val success=completed(wire,id,1);assertEquals("completed",success.getString("state"));assertEquals(0,success.getInt("exitCode"));assertTrue(entriesText(wire.call("open",target(id))).contains("Termux SDK 世界"));button(page,"查看本会话的命令");until{js(page,"document.querySelector('[data-testid=execution-row]')?.dataset.state==='completed'")=="true"}
             send(page,"EXEC_FAILURE");val failure=completed(wire,id,2);assertEquals("completed",failure.getString("state"));assertEquals(7,failure.getInt("exitCode"));assertTrue(entriesText(wire.call("open",target(id))).contains("expected failure"))
             send(page,"EXEC_LARGE");val large=completed(wire,id,3);assertEquals("completed",large.getString("state"));assertEquals(1200000,large.getInt("outputBytes"));assertFalse(large.getBoolean("captureIncomplete"));assertTrue(entriesText(wire.call("open",target(id))).contains(large.getString("outputRef")))
             var cursor=0;var bytes=0;var pages=0;while(cursor<large.getInt("outputCursor")){val output=wire.call("execution.readOutput",target(id).put("executionId",large.getString("executionId")).put("cursor",cursor));assertEquals(cursor,output.getInt("cursor"));val chunks=output.getJSONArray("chunks");var pageBytes=0;for(i in 0 until chunks.length()){val chunk=chunks.getJSONObject(i);assertEquals(++cursor,chunk.getInt("sequence"));pageBytes+=android.util.Base64.decode(chunk.getString("data"),android.util.Base64.DEFAULT).size};assertTrue(pageBytes in 1..16384);assertEquals(cursor,output.getInt("nextCursor"));bytes+=pageBytes;assertTrue(++pages<200)};assertEquals(1200000,bytes)
-            send(page,"EXEC_CANCEL");until{val rows=records(wire,id);rows.length()==4&&rows.getJSONObject(3).optString("state")=="running"};button(page,"查看本会话执行");until{js(page,"document.querySelectorAll('[data-testid=execution-row]').length===4")=="true"};button(page,"取消本次执行");val cancelled=completed(wire,id,4);assertEquals("stopped",cancelled.getString("state"));assertTrue(cancelled.getBoolean("scopeConfirmed"))
+            send(page,"EXEC_CANCEL");until{val rows=records(wire,id);rows.length()==4&&rows.getJSONObject(3).optString("state")=="running"};button(page,"查看本会话的命令");until{js(page,"document.querySelectorAll('[data-testid=execution-row]').length===4")=="true"};button(page,"取消");val cancelled=completed(wire,id,4);assertEquals("stopped",cancelled.getString("state"));assertTrue(cancelled.getBoolean("scopeConfirmed"))
             send(page,"EXEC_TIMEOUT");val timeout=completed(wire,id,5);assertEquals("stopped",timeout.getString("state"));assertEquals("timeout",timeout.getString("cancelReason"));assertTrue(timeout.getBoolean("scopeConfirmed"))
             send(page,"EXEC_RECONNECT");var reconnectId="";until{val rows=records(wire,id);if(rows.length()<6)return@until false;val row=rows.getJSONObject(5);reconnectId=row.getString("executionId");row.optString("state")=="running"};page.recreate();ready(page);val reconnected=completed(wire,id,6);assertEquals(reconnectId,reconnected.getString("executionId"));assertEquals("completed",reconnected.getString("state"));assertTrue(entriesText(wire.call("open",target(id))).contains("after-reconnect"))
             val history=wire.call("history",target(id)).toString();page.close();wire.closeHost();wire.close();wire=Wire(run);wire.ready();assertEquals(history,wire.call("history",target(id)).toString());assertEquals(6,records(wire,id).length());assertEquals(0,wire.state().getJSONObject("metrics").optInt("modelRequests"))

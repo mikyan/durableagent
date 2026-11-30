@@ -32,6 +32,6 @@ it('does not relabel a confirmed mutation as unknown or rejected when its follow
     await f.controller.connect();await f.controller.openProjects();f.failListing=true;
     expect(await f.controller.createProject({name:'已确认的项目',workspaceId:'default'})).toBe(true);
     expect(f.controller.snapshot().projects?.projects[0].name).toBe('已确认的项目');expect(f.controller.snapshot().projectsUnconfirmed).toBe(false);
-    expect(f.controller.snapshot().projectsNotice).toContain('修改已保存');expect(f.requests.filter(item=>item.method==='projects.create')).toHaveLength(1);
+    expect(f.controller.snapshot().projectsNotice).toContain('已保存');expect(f.requests.filter(item=>item.method==='projects.create')).toHaveLength(1);
   }finally{f.controller.dispose();}
 });

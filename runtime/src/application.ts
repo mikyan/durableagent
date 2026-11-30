@@ -152,7 +152,7 @@ export class Application {
       }
       await this.options.recovery!.publishProjection!({conversations,completions});
       this.publicationFailure=undefined;
-    }})().catch(()=>{this.publicationFailure='运行状态暂未同步到系统；已保存的结果仍可在会话查看。';}).finally(()=>{this.projecting=undefined;});
+    }})().catch(()=>{this.publicationFailure='后台状态同步失败，已保存的内容仍可在会话里查看。';}).finally(()=>{this.projecting=undefined;});
   }
   private ready() {
     if(this.state.phase!=='ready'||!this.harness)throw new ActionError(this.state.phase==='configuring'?'CONFIG_LOADING':this.state.phase==='failed'?'STORAGE_UNAVAILABLE':'HOST_NOT_READY',this.state.reason??(this.state.phase==='configuring'?'正在装载配置':'应用服务尚未就绪'));
@@ -202,7 +202,7 @@ export class Application {
           if(operation.productId!==product.id||operation.requestDigest!==requestDigest||operation.finalDigest!==finalDigest)throw new ActionError('DATA_SAVER_IDENTITY_CONFLICT','临时放行目标或固定内容已改变');
           if(!this.options.sends)throw new ActionError('EXECUTION_STOPPED','当前无法核验控制资格');
           const control=await this.options.sends.readControl(product.id);
-          if(control.pendingAbort||control.generation!==operation.controlGeneration||control.stoppedThrough>=operation.controlGeneration)throw new ActionError('EXECUTION_STOPPED','该执行所属控制代次已停止，不能恢复许可');
+          if(control.pendingAbort||control.generation!==operation.controlGeneration||control.stoppedThrough>=operation.controlGeneration)throw new ActionError('EXECUTION_STOPPED','该执行所属会话已停止，不能恢复许可');
           value=await this.options.dataSaver!.grant({executionId,requestDigest,finalDigest,period});break;
         }
         case 'files.list':value=await this.options.execution!.fileChanges(this.text(payload,'id'),payload.cursor);break;
@@ -331,8 +331,8 @@ export class Application {
     if(checkpoint?.compacted){const child=await this.harness?.getTask(checkpoint.compacted,context);if(child?.state.status!=='terminal'&&(child?.state as any)?.checkpoint?.model){checkpoint=(child!.state as any).checkpoint;blockingCompaction=true;}}
     const rateProvider=checkpoint?.model?.provider??checkpoint?.poll?.model?.provider??ref.provider;
     const rateAt=this.modelRetryAfter?.until(rateProvider);
-    const rateWait=rateAt!==undefined&&(live?.generation||blockingCompaction)?{phase:'waiting' as const,reason:'model-retry' as const,message:'等待模型服务指定的重试时间',nextAt:Math.max(rateAt,retry?.at??0,blockingCompaction?checkpoint.until??0:0),used:blockingCompaction?checkpoint.attempt:live.generation.attempt,limit:this.runtimeSettings().retry?.maxRetries??3}:undefined;
-    const recovery=live?.run?(this.recovery?.status(product.id)??rateWait??(retry?{phase:'waiting' as const,reason:'model-retry' as const,message:retry.error,nextAt:retry.at,used:live.generation.attempt,limit:this.runtimeSettings().retry?.maxRetries??3}:deferred?{phase:'waiting' as const,reason:'deferred-poll' as const,message:'等待原模型响应的下一次查询；不会创建新请求',nextAt:deferred.pollAt}:undefined)):undefined;
+    const rateWait=rateAt!==undefined&&(live?.generation||blockingCompaction)?{phase:'waiting' as const,reason:'model-retry' as const,message:'模型服务要求稍后重试，正在等待',nextAt:Math.max(rateAt,retry?.at??0,blockingCompaction?checkpoint.until??0:0),used:blockingCompaction?checkpoint.attempt:live.generation.attempt,limit:this.runtimeSettings().retry?.maxRetries??3}:undefined;
+    const recovery=live?.run?(this.recovery?.status(product.id)??rateWait??(retry?{phase:'waiting' as const,reason:'model-retry' as const,message:retry.error,nextAt:retry.at,used:live.generation.attempt,limit:this.runtimeSettings().retry?.maxRetries??3}:deferred?{phase:'waiting' as const,reason:'deferred-poll' as const,message:'正在等待模型继续回复',nextAt:deferred.pollAt}:undefined)):undefined;
     const phase=live?.run?(recovery||live.generation?.retry||live.generation?.deferred?'waiting':'running'):live?.runFailure?(live.runFailure.reason==='aborted'?'stopped':'failed'):entries.some(entry=>entry.role==='assistant')?'done':'idle';
     const text=live?.run?this.content(live.generation?.message?.content):'';
     const activity=conversationActivity(live,phase);
@@ -363,7 +363,7 @@ export class Application {
       }
     }
     return {id,state:images?'unavailable':'estimated',...(images?{}:{tokens:Math.ceil(characters/3)}),modelLimit,messages:view.messages.length,scope:'committed-messages',
-      note:images?'当前上下文含图片，无法可靠估算 token 占用。':'按 SDK 当前已提交消息的 UTF-8 字节数 / 3 粗估；不含动态系统指令、工具定义、协议开销、未提交生成与草稿，不是服务商精确计数。'};
+      note:images?'包含图片，无法估算 token 数。':'按已保存消息的长度粗略估算，不含系统指令和工具定义，仅供参考。'};
   }
   private content(value:any):string {return typeof value==='string'?value:Array.isArray(value)?value.filter(x=>x.type==='text').map(x=>x.text).join(''):'';}
   private message(entry:EntryRecord):HistoryMessage[] {return (entry.model??[]).flatMap((message:any,index:number)=>{

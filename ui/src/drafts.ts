@@ -18,7 +18,7 @@ export class DraftCoordinator {
   constructor(private readonly client:()=>ApplicationClient|undefined,private readonly changed:()=>void){}
   view(id:string):DraftView|undefined {const r=this.records.get(id);return r?{id,text:r.text,selections:r.selections,revision:r.saved.revision,stateVersion:r.saved.stateVersion,status:r.status,error:r.error,busy:r.busy,preparingIds:r.selections.filter(item=>this.preparations.has(`${id}:${item.id}`)).map(item=>item.id),observingIds:r.selections.filter(item=>this.polls.get(id)?.selectionIds.has(item.id)).map(item=>item.id),preparationErrors:{...r.preparationErrors},submissionContext:r.saved.submissionContext}:undefined;}
   private notify(){if(this.alive)this.changed();}
-  private request<T>(method:Parameters<ApplicationClient['request']>[0],payload:Record<string,unknown>,timeout?:number){const client=this.client();if(!client)throw new ApplicationFailure('HOST_UNAVAILABLE','应用服务暂不可用，请重新连接。');return client.request<T>(method,payload,timeout);}
+  private request<T>(method:Parameters<ApplicationClient['request']>[0],payload:Record<string,unknown>,timeout?:number){const client=this.client();if(!client)throw new ApplicationFailure('HOST_UNAVAILABLE','后台服务暂时不可用，请重新连接。');return client.request<T>(method,payload,timeout);}
   async read(id:string,timeout?:number){
     const value=await this.request<NativeDraft>('input.read',{id},timeout);
     this.adoptRead(id,value);
@@ -26,14 +26,14 @@ export class DraftCoordinator {
     return this.view(id)!;
   }
   private adoptRead(id:string,value:NativeDraft){
-    if(!value||value.id!==id||!value.committed||!Number.isSafeInteger(value.stateVersion))throw Error('原生草稿回执无效，请更新应用。');
+    if(!value||value.id!==id||!value.committed||!Number.isSafeInteger(value.stateVersion))throw Error('草稿保存出错，请更新应用。');
     const r=this.records.get(id);
     if(r?.selectionRetry&&value.selections.some(item=>item.operationId===r.selectionRetry?.operationId))r.selectionRetry=undefined;
     if(!r)this.records.set(id,{saved:value,text:value.text,selections:value.selections,editEpoch:0,savedEpoch:0,status:'saved',busy:false,preparationErrors:{}});
     else if(value.stateVersion>=r.saved.stateVersion){
       if(r.editEpoch===r.savedEpoch&&!r.writer){r.saved=value;r.text=value.text;r.selections=value.selections;r.status='saved';r.error=undefined;}
       else if(value.revision===r.saved.revision){this.metadata(r,value);}
-      else if(!r.writer){r.status='conflict';r.error='已保存的草稿有新版本，本地编辑已保留。请明确选择恢复方式。';}
+      else if(!r.writer){r.status='conflict';r.error='草稿在别处被修改过。你现在输入的内容还在，请选择保留哪一份。';}
     }
     const current=this.records.get(id)!;
     for(const item of current.selections)if(item.preparation.state!=='selected'&&item.preparation.state!=='preparing')delete current.preparationErrors[item.id];
@@ -42,7 +42,7 @@ export class DraftCoordinator {
   edit(id:string,text:string){
     const r=this.records.get(id);if(!r)return;
     const wasOver=r.text.length>INPUT_BUDGETS.draftCharacters;r.text=text;r.editEpoch++;
-    if(text.length>INPUT_BUDGETS.draftCharacters){this.clearTimers(r);r.status='failed';r.error=`文字超过 ${INPUT_BUDGETS.draftCharacters} 个字符的应用预算；完整输入已留在此界面，请主动缩短后保存。`;this.notify();return;}
+    if(text.length>INPUT_BUDGETS.draftCharacters){this.clearTimers(r);r.status='failed';r.error=`文字超过 ${INPUT_BUDGETS.draftCharacters} 个字符的上限，请删减一些后再保存（内容没有被截断）。`;this.notify();return;}
     if(wasOver&&r.status==='failed'){r.status='pending';r.error=undefined;}
     this.edited(id,r);
   }
@@ -60,15 +60,15 @@ export class DraftCoordinator {
     if(value.stateVersion<r.saved.stateVersion)return;
     r.saved=value;const byId=new Map(value.selections.map(item=>[item.id,item]));r.selections=r.selections.map(item=>byId.get(item.id)??item);
   }
-  private fail(r:RecordState,error:unknown){r.status=error instanceof ApplicationFailure&&error.code.includes('CONFLICT')?'conflict':'failed';r.error=r.status==='conflict'?'已保存的草稿有新版本，本地编辑已保留。请明确选择恢复方式。':error instanceof Error?error.message:'草稿保存未确认，本地编辑已保留。';this.notify();}
+  private fail(r:RecordState,error:unknown){r.status=error instanceof ApplicationFailure&&error.code.includes('CONFLICT')?'conflict':'failed';r.error=r.status==='conflict'?'草稿在别处被修改过。你现在输入的内容还在，请选择保留哪一份。':error instanceof Error?error.message:'草稿没保存上，你输入的内容还在。';this.notify();}
   private capture(r:RecordState):Edit{return {text:r.text,selectionIds:r.selections.map(item=>item.id),editEpoch:r.editEpoch};}
   async flush(id:string):Promise<{draft:NativeDraft;editEpoch:number}>{
-    const r=this.records.get(id);if(!r)throw Error('草稿尚未读取，请重新打开会话。');
+    const r=this.records.get(id);if(!r)throw Error('草稿还没加载，请重新打开会话。');
     return this.flushCaptured(id,r,this.capture(r));
   }
   private async flushCaptured(id:string,r:RecordState,target:Edit,ownsFreeze=false):Promise<{draft:NativeDraft;editEpoch:number}>{
     this.clearTimers(r);
-    if(target.text.length>INPUT_BUDGETS.draftCharacters){const error=Error(`文字超过 ${INPUT_BUDGETS.draftCharacters} 个字符的应用预算，请主动缩短后保存。`);this.fail(r,error);throw error;}
+    if(target.text.length>INPUT_BUDGETS.draftCharacters){const error=Error(`文字超过 ${INPUT_BUDGETS.draftCharacters} 个字符的上限，请删减一些后再保存。`);this.fail(r,error);throw error;}
     while(r.writer||!ownsFreeze&&r.freezeBarrier){if(!ownsFreeze&&r.freezeBarrier)await r.freezeBarrier;if(r.writer)await r.writer;}
     if(r.status==='conflict')throw Error(r.error);
     while(r.savedEpoch<target.editEpoch||r.retry){
@@ -98,7 +98,7 @@ export class DraftCoordinator {
     let saveLocal=false;
     const writer=(async()=>{
       const value=await this.request<NativeDraft>('input.read',{id});
-      if(value.stateVersion<r.saved.stateVersion)throw Error('草稿状态已有更新，请重新选择恢复方式。');
+      if(value.stateVersion<r.saved.stateVersion)throw Error('草稿又有变化，请重新选择保留哪一份。');
       r.saved=value;r.retry=undefined;r.error=undefined;
       if(keepLocal||r.editEpoch!==editEpoch){const byId=new Map(value.selections.map(item=>[item.id,item]));r.selections=r.selections.map(item=>byId.get(item.id)??item);r.editEpoch++;r.status='pending';saveLocal=true;}
       else {r.text=value.text;r.selections=value.selections;r.editEpoch++;r.savedEpoch=r.editEpoch;r.status='saved';}
@@ -145,7 +145,7 @@ export class DraftCoordinator {
       this.notify();
     }catch(error){
       const current=r.selections.find(item=>item.id===selectionId);
-      if(current&&(current.preparation.state==='selected'||current.preparation.state==='preparing'))r.preparationErrors[selectionId]=error instanceof ApplicationFailure&&error.code==='RESPONSE_TIMEOUT'?'准备请求尚未收到确认。原生工作可能仍在继续，可查看本地状态或手动刷新。':error instanceof Error?error.message:'附件本地准备未确认，请刷新。';
+      if(current&&(current.preparation.state==='selected'||current.preparation.state==='preparing'))r.preparationErrors[selectionId]=error instanceof ApplicationFailure&&error.code==='RESPONSE_TIMEOUT'?'附件可能还在处理，请稍后刷新。':error instanceof Error?error.message:'附件处理状态未知，请刷新。';
     }finally{this.preparations.delete(key);this.notify();}
   }
   private poll(id:string,selectionIds:string[]){
@@ -161,10 +161,10 @@ export class DraftCoordinator {
     };
     const next=()=>{state.timer=setTimeout(async()=>{
       if(!this.alive||this.polls.get(id)!==state)return;
-      if(Date.now()>=state.deadline||state.attempts>=180){stop('本轮自动状态检查已结束；准备工作可能仍在继续，请手动刷新。');return;}
+      if(Date.now()>=state.deadline||state.attempts>=180){stop('附件可能还在处理，请稍后手动刷新。');return;}
       state.attempts++;
       try{const value=await this.request<NativeDraft>('input.inspect',{id},1500);this.adoptRead(id,value);state.failures=0;}
-      catch{if(++state.failures>=3){stop('本地状态检查未成功，请手动刷新；未将准备工作视为完成。');return;}}
+      catch{if(++state.failures>=3){stop('附件状态读取失败，请手动刷新。');return;}}
       const selections=this.records.get(id)?.selections??[];
       for(const selectionId of state.selectionIds){
         const item=selections.find(item=>item.id===selectionId),key=`${id}:${selectionId}`;
@@ -175,7 +175,7 @@ export class DraftCoordinator {
     },500);};next();
   }
   async freeze(id:string){
-    const r=this.records.get(id);if(!r||r.busy||r.freezeBarrier)throw Error('草稿操作尚未完成，请稍候。');
+    const r=this.records.get(id);if(!r||r.busy||r.freezeBarrier)throw Error('请稍候…');
     const target=this.capture(r);let release!:()=>void;r.freezeBarrier=new Promise<void>(resolve=>{release=resolve;});
     try{
       const captured=await this.flushCaptured(id,r,target,true);
@@ -185,7 +185,7 @@ export class DraftCoordinator {
   }
   async confirmAdmission(ack:NativeAdmissionAck,editEpoch?:number){
     const id=ack.intent.id,r=this.records.get(id);
-    if(ack.draft.id!==id||ack.intent.delivery!=='acknowledged'||ack.intent.receipt?.intentId!==ack.intent.intentId)throw Error('发送确认与草稿关联不匹配。');
+    if(ack.draft.id!==id||ack.intent.delivery!=='acknowledged'||ack.intent.receipt?.intentId!==ack.intent.intentId)throw Error('发送状态和草稿对不上，请刷新后重试。');
     if(!r){this.adoptRead(id,ack.draft);return;}
     if(ack.draft.stateVersion<r.saved.stateVersion)return;
     if(!ack.draftCleared||ack.draft.revision!==ack.intent.inputRevision+1||r.saved.revision!==ack.intent.inputRevision){this.adoptRead(id,ack.draft);return;}

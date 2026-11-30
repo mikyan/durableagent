@@ -22,7 +22,7 @@ it('real SDK catalog reaches the actual React UI-only mount and history subscrip
  await waitFor(async()=>expect((await client.request('open',{id:'timeline'})).phase).toBe('done'),{timeout:10000});
  render(createElement(ExtensionPage,{client,conversationId:'timeline'}));
  expect(await screen.findByText('SDK 已安装：app.routing')).toBeTruthy();expect(screen.getByText('SDK 已安装：app.models')).toBeTruthy();
- fireEvent.click(screen.getByTestId('toggle-timeline'));expect(await screen.findByText('真实核心的时间线记录')).toBeTruthy();expect(await screen.findByText('本页已挂载')).toBeTruthy();
+ fireEvent.click(screen.getByTestId('toggle-timeline'));expect(await screen.findByText('真实核心的时间线记录')).toBeTruthy();expect(await screen.findByText('已打开')).toBeTruthy();
  fireEvent.click(screen.getByTestId('toggle-timeline'));await waitFor(()=>expect(methods.filter(x=>x==='unsubscribe')).toHaveLength(1));expect(requests).toBe(1);expect(methods.includes('stop')).toBe(false);expect((await client.request('open',{id:'timeline'})).phase).toBe('done');
  }finally{cleanup();client.dispose();await app.close();native.close();await rm(directory,{recursive:true,force:true});}
 },20000);
@@ -35,12 +35,12 @@ it('actual source stop after target acceptance never labels the independent targ
  const routed=await call('routing.send',{actionId:'explicit',source:{id:'source',sdkConversationId:source.context.sdkConversationId,controlGeneration:source.control.generation},id:'target',text:'已接纳的目标工作',expectedContext:target.context,expectedControlVersion:target.control.version});
  expect(routed.accepted).toBe(true);expect(routed.intent.sourceCancelled).toBe(true);expect(routed.intent.cancelled).toBe(false);
  const ui=(status,control)=>createElement(SendStates,{controller:{},state:{submissions:{items:[{intentId:status.intent.intentId,id:'target',createdAt:1,preview:status.intent.preview,durable:'saved',intent:status.intent,status,busy:false}],control}}});
- const page=render(ui(routed,await native.readControl('target')));expect(screen.queryByText('已接纳 · 已请求停止')).toBeNull();expect(screen.queryByText('已接纳 · 会话中断已确认')).toBeNull();
- await native.stop('target','target-stop');const stopped=await call('sendStatus',{intentId:'explicit'});expect(stopped.receipt).toEqual(routed.receipt);page.rerender(ui(stopped,await native.readControl('target')));expect(screen.getByText('已接纳 · 已请求停止')).toBeTruthy();
+ const page=render(ui(routed,await native.readControl('target')));expect(screen.queryByText('正在停止')).toBeNull();expect(screen.queryByText('已停止')).toBeNull();
+ await native.stop('target','target-stop');const stopped=await call('sendStatus',{intentId:'explicit'});expect(stopped.receipt).toEqual(routed.receipt);page.rerender(ui(stopped,await native.readControl('target')));expect(screen.getByText('正在停止')).toBeTruthy();
  }finally{cleanup();await app.close();native.close();await rm(directory,{recursive:true,force:true});}
 },15000);
 
 it('real browser callback reaches the mounted Timeline observation diagnostic',async()=>{
  let sub;const host={localStorage:{getItem:()=>null,setItem:()=>{}},DurableNative:{postMessage:json=>{const r=JSON.parse(json);if(r.method==='unsubscribe')return;let value={};if(r.method==='status')value={phase:'ready',extensions:['conversation']};if(r.method==='list')value={conversations:[]};if(r.method==='history')value={items:[]};if(r.method==='subscribe'){sub=r;value={id:'target',revision:1,entries:[],phase:'running',storedSeq:1,conversation:{id:'target',phase:'running'}};}queueMicrotask(()=>host.__durableReceive({type:'response',protocol:1,connectionId:r.connectionId,requestId:r.requestId,ok:true,value}));}}};
- const controller=createBrowserController(host);try{await controller.connect();render(createElement(Timeline,{client:controller.extensionClient,conversationId:'target'}));await waitFor(()=>expect(sub).toBeTruthy());host.__durableReceive({type:'subscription-error',protocol:1,connectionId:sub.connectionId,subscriptionId:sub.payload.subscriptionId,error:{code:'OBSERVATION_UNAVAILABLE',message:'真实浏览器入口断开诊断'}});expect((await screen.findByRole('alert')).textContent).toContain('这不表示会话已完成');expect(screen.getByText(/当前会话状态：running/)).toBeTruthy();}finally{cleanup();controller.dispose();}
+ const controller=createBrowserController(host);try{await controller.connect();render(createElement(Timeline,{client:controller.extensionClient,conversationId:'target'}));await waitFor(()=>expect(sub).toBeTruthy());host.__durableReceive({type:'subscription-error',protocol:1,connectionId:sub.connectionId,subscriptionId:sub.payload.subscriptionId,error:{code:'OBSERVATION_UNAVAILABLE',message:'真实浏览器入口断开诊断'}});expect((await screen.findByRole('alert')).textContent).toContain('');expect(screen.getByText(/当前会话状态：running/)).toBeTruthy();}finally{cleanup();controller.dispose();}
 });

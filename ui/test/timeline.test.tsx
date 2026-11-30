@@ -18,7 +18,7 @@ it('UI-only timeline pages real Interface messages, observes current progress an
  expect(await screen.findByText('最近的已保存回复')).toBeTruthy();fireEvent.click(screen.getByRole('button',{name:'加载更早记录'}));
  expect(await screen.findByText('最初的输入')).toBeTruthy();expect(requests.find(r=>r.payload?.cursor)?.payload?.cursor).toBe('opaque-old');
  act(()=>client.receive({type:'conversation',protocol:1,connectionId:client.connectionId,subscriptionId:String(subscription!.payload!.subscriptionId),snapshot:{...snapshot,revision:2,progress:{text:'仍在生成',persisted:false}}}));
- expect(screen.getByText('仍在生成')).toBeTruthy();expect(screen.getByText('生成中 · 尚未保存')).toBeTruthy();
+ expect(screen.getByText('仍在生成')).toBeTruthy();expect(screen.getByText('正在输入…')).toBeTruthy();
  page.unmount();await waitFor(()=>expect(requests.filter(r=>r.method==='unsubscribe')).toHaveLength(1));expect(requests.some(r=>r.method==='stop'||r.method==='send')).toBe(false);client.dispose();
 });
 it('subscription failure is observation loss, never a fabricated completed conversation',async()=>{
@@ -27,7 +27,7 @@ it('subscription failure is observation loss, never a fabricated completed conve
  }});
  render(<Timeline client={client} conversationId="target"/>);await waitFor(()=>expect(subscription!).toBeTruthy());
  act(()=>client.receive({type:'subscription-error',protocol:1,connectionId:client.connectionId,subscriptionId:String(subscription!.payload!.subscriptionId),error:{code:'OBSERVATION_UNAVAILABLE',message:'流已断开'}} as any));
- expect((await screen.findByRole('alert')).textContent).toContain('这不表示会话已完成');client.dispose();
+ expect((await screen.findByRole('alert')).textContent).toContain('流已断开');client.dispose();
 });
 it('late history from a previous conversation cannot enter the new timeline, and long records mount full text only on explicit expand',async()=>{
  let finishOlder:(value:unknown)=>void=()=>{};const full='x'.repeat(90000)+'完整尾部';
@@ -38,8 +38,8 @@ it('late history from a previous conversation cannot enter the new timeline, and
   queueMicrotask(()=>reply(request.method==='history'?{items:entries,...(!second?{next:'first-older'}:{})}:{id:request.payload?.id,revision:1,entries,phase:'idle',storedSeq:1,conversation:{id:request.payload?.id,phase:'idle'}}));
  }});
  const page=render(<Timeline client={client} conversationId="first"/>);await screen.findByText('first conversation');fireEvent.click(screen.getByRole('button',{name:'加载更早记录'}));
- page.rerender(<Timeline client={client} conversationId="second"/>);await screen.findByText(/长记录已折叠/);
+ page.rerender(<Timeline client={client} conversationId="second"/>);await screen.findByText(/内容较长，只显示了开头/);
  await act(async()=>{finishOlder({items:[{id:'1',role:'user',text:'stale old history',persisted:true}]});await Promise.resolve();});
  await waitFor(()=>expect(screen.queryByText('stale old history')).toBeNull());expect(screen.queryByText(full)).toBeNull();
- fireEvent.click(screen.getByRole('button',{name:'展开完整记录'}));expect(screen.getByText(full)).toBeTruthy();client.dispose();
+ fireEvent.click(screen.getByRole('button',{name:'展开全文'}));expect(screen.getByText(full)).toBeTruthy();client.dispose();
 });

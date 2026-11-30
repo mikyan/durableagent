@@ -11,7 +11,6 @@ import android.os.SystemClock
 import android.util.Base64
 import org.json.JSONObject
 import java.io.File
-import java.security.MessageDigest
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.util.UUID
@@ -59,11 +58,20 @@ class ExecutionTermuxGateway(private val context: Context) {
         val certificate = CertificateFactory.getInstance("X.509").generateCertificate(publicCert.inputStream()) as X509Certificate
         if (ExecutionIdentity.sha256(certificate.publicKey.encoded) != pairing.serverSpkiSha256) throw ExecutionChannelException("INVALID_SERVER_IDENTITY")
         certificate.checkValidity(); certificate.verify(certificate.publicKey)
-        val deadline = SystemClock.elapsedRealtime()+10000
-        var launched = false
+        val started = SystemClock.elapsedRealtime()
+        val deadline = started+10000
+        var launches = 0
         var last: ExecutionChannelException? = null
         do {
-            if (!launched) { requireReady(); launched = dispatch("if [ ! -x '$PYTHON' ] || [ ! -f '$SCRIPT' ]; then exit 78; fi; exec '$PYTHON' '$SCRIPT' serve >/dev/null 2>&1",null) }
+            // `serve` is a singleton guarded by server.lock in Termux, so a second
+            // launch is a no-op when the first one is alive. Re-send it once when the
+            // first RUN_COMMAND was dropped (e.g. Termux was still cold-starting).
+            val elapsed = SystemClock.elapsedRealtime()-started
+            if (launches == 0 || launches == 1 && elapsed >= 3000) {
+                requireReady()
+                if (dispatch("if [ ! -x '$PYTHON' ] || [ ! -f '$SCRIPT' ]; then exit 78; fi; exec '$PYTHON' '$SCRIPT' serve >/dev/null 2>&1",null)) launches++
+                else if (launches == 0 && elapsed >= 3000) launches = 2
+            }
             try {
                 val ping = ExecutionTlsClient(identity,pairing).request("ping",JSONObject())
                 if (ping.opt("protocol") != 1 || ping.optString("executorId") != pairing.executorId || ping.optString("ledgerEpoch") != pairing.ledgerEpoch) throw ExecutionChannelException("INSTANCE_MISMATCH")
@@ -152,11 +160,13 @@ class ExecutionTermuxGateway(private val context: Context) {
         val info=pkg.applicationInfo ?: throw ExecutionChannelException("TERMUX_SOURCE_UNSUPPORTED")
         val signers=pkg.signingInfo?.apkContentsSigners.orEmpty().map { ExecutionIdentity.sha256(it.toByteArray()) }
         if (signers.size != 1 || !info.splitSourceDirs.isNullOrEmpty()) throw ExecutionChannelException("TERMUX_SOURCE_UNSUPPORTED")
-        val digest=MessageDigest.getInstance("SHA-256")
-        File(info.sourceDir).inputStream().use { input -> val buffer=ByteArray(65536); while(true) { val count=input.read(buffer); if(count<0)break; digest.update(buffer,0,count) } }
-        val hash=digest.digest().joinToString("") { "%02x".format(it) }
+        // Cheap, user-actionable states first: never spend the request budget hashing
+        // the APK only to report a force-stopped Termux or a missing permission.
         if (info.flags and ApplicationInfo.FLAG_STOPPED != 0) throw ExecutionChannelException("TERMUX_FORCE_STOPPED")
         if (context.checkSelfPermission(PERMISSION)!=PackageManager.PERMISSION_GRANTED) throw ExecutionChannelException("TERMUX_PERMISSION_REQUIRED")
+        // The digest is still taken from the actually installed bytes; it is only
+        // reused while path, size, mtime and the package update time are unchanged.
+        val hash=TermuxApkDigestCache.shared.digest(File(info.sourceDir), pkg.lastUpdateTime)
         TermuxSourceVerifier(File(context.noBackupFilesDir, "termux-source-proof")).requireTrusted(
             TermuxArtifact(pkg.versionName.orEmpty(), hash, signers.single()), allowSourceCheck)
         val service = try { pm.getServiceInfo(ComponentName("com.termux", "com.termux.app.RunCommandService"), 0) }

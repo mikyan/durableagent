@@ -13,10 +13,10 @@ export async function inheritBinding(tx:Tx,record:ConversationRecord){
 }
 export async function bindingEnvironment(target:EnvTarget,adapter?:LocationAdapter):Promise<ExecutionEnv>{
  const execution=await target.read.snapshot(ExecutionBinding,target.conversationId,context);
- if(!execution?.bindingId)throw Error('执行位置尚未绑定');const binding=await target.read.snapshot(Binding,execution.bindingId,context);
+ if(!execution?.bindingId)throw Error('还没有选择工作区');const binding=await target.read.snapshot(Binding,execution.bindingId,context);
  if(!binding?.id||!binding.location||!binding.sourceProductId||!execution.controlProductId)throw Error('执行位置版本缺失，不能回退当前目录');
- if(!adapter?.environment)throw Error('执行环境尚未就绪，未访问任何目录');
- if(!adapter.deferInspection){const current=await adapter.inspect(binding.location);if(current.state!=='available'||binding.actualIdentity&&current.identity!==binding.actualIdentity)throw Error(current.reason??'执行位置或授权已改变，保留原绑定');}
+ if(!adapter?.environment)throw Error('Termux 还没连接');
+ if(!adapter.deferInspection){const current=await adapter.inspect(binding.location);if(current.state!=='available'||binding.actualIdentity&&current.identity!==binding.actualIdentity)throw Error(current.reason??'工作区目录或权限变了');}
  return adapter.environment({id:binding.id,location:binding.location,projectId:binding.projectId??null,sourceProductId:binding.sourceProductId,controlProductId:execution.controlProductId,sdkConversationId:target.conversationId,...(binding.actualIdentity?{actualIdentity:binding.actualIdentity}:{})});
 }
 

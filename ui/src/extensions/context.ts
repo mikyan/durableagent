@@ -10,7 +10,7 @@ export function useConversationContext(controller:ConversationController,state:U
   let active=true;setValue(undefined);
   if(client&&id&&state.status.phase==='ready')void client.request<ConversationContext>('context.get',{id}).then(result=>{
    if(active&&result.id===id&&['estimated','unavailable'].includes(result.state))setValue(result);
-  },()=>{if(active)setValue({id,state:'unavailable',messages:0,scope:'committed-messages',note:'上下文统计暂不可用，可重新连接后查看。'});});
+  },()=>{if(active)setValue({id,state:'unavailable',messages:0,scope:'committed-messages',note:'暂时无法统计上下文。'});});
   return()=>{active=false;};
  },[client,id,last,phase,model?.provider,model?.modelId,state.status.phase]);
  return value?.id===id?value:undefined;

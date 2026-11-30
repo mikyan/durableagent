@@ -30,10 +30,10 @@ export class Submissions {
   }
   async status(intentId:string):Promise<SendStatus>{
     const {harness,authority}=this.options,intent=await authority.readSend(intentId),receipt=(await harness.snapshot(Admission,intentId,context))?.receipt??undefined;
-    if(!receipt){if(intent.receipt||intent.delivery==='acknowledged')throw new SubmissionError('ADMISSION_INCONSISTENT','原生记录已确认，但 SDK 接纳映射缺失；保留记录，不自动重发');return {intent,accepted:false,...(intent.cancelled?{waiting:{code:'SEND_STOPPED',message:'这次发送已停止；如需发送请明确发起新的动作'}}:{})};}
+    if(!receipt){if(intent.receipt||intent.delivery==='acknowledged')throw new SubmissionError('ADMISSION_INCONSISTENT','发送状态异常，消息已保留，不会自动重发');return {intent,accepted:false,...(intent.cancelled?{waiting:{code:'SEND_STOPPED',message:'这条消息已停止发送，需要的话请重新发送'}}:{})};}
     this.checkReceipt(intent,receipt);
     const binding=await harness.snapshot(Binding,receipt.bindingId,context);
-    if(intent.receipt&&!equal(intent.receipt,receipt)||!binding||binding.id!==receipt.bindingId||!equal(binding.context,receipt.context))throw new SubmissionError('ADMISSION_INCONSISTENT','接纳映射、原生确认或位置绑定不一致；保留记录，不自动重发');
+    if(intent.receipt&&!equal(intent.receipt,receipt)||!binding||binding.id!==receipt.bindingId||!equal(binding.context,receipt.context))throw new SubmissionError('ADMISSION_INCONSISTENT','发送状态异常，消息已保留，不会自动重发');
     const record=await (await harness.submission(receipt.submissionId as SubmissionId,context))?.status(context);
     if(!record||record.type!=='input'||record.conversationId!==receipt.context.sdkConversationId||record.requestId!==intent.intentId)throw new SubmissionError('ADMISSION_INCONSISTENT','接纳关联无法核验，请保留原发送记录');
     return {intent,accepted:true,receipt,submission:{status:record.status,...(record.entry?{entryId:String(record.entry)}:{}),...(record.answer?{answerEntryId:String(record.answer)}:{}),...(record.reason?{reason:record.reason}:{})}};
@@ -43,7 +43,7 @@ export class Submissions {
   private async acknowledge(status:SendStatus):Promise<SendStatus>{
     if(!status.receipt)return status;
     try {await this.options.boundary?.('before-native-ack',status.intent);const acknowledgement=await this.options.authority.confirmAdmission(status.intent.intentId,status.receipt);await this.options.boundary?.('after-native-ack',status.intent);return {...status,intent:acknowledgement.intent,acknowledgement};}
-    catch{return {...status,waiting:{code:'ACK_UNCONFIRMED',message:'SDK 已接纳，原生确认尚未完成；将核验同一次发送'}};}
+    catch{return {...status,waiting:{code:'ACK_UNCONFIRMED',message:'消息已发出，正在同步状态'}};}
   }
   private async admit(intentId:string):Promise<SendStatus>{
     const {harness,authority,inputs,models}=this.options;this.options.ready();
@@ -53,12 +53,12 @@ export class Submissions {
     if(intent.protocol!==1||intent.intentId!==intent.actionId||intent.queue.whenBusy!=='followUp'||intent.queue.whenIdle!=='start')throw new SubmissionError('INTENT_INVALID','发送记录格式无效');
     await this.stops();this.options.ready();
     const control=await authority.readControl(intent.id);
-    if(intent.cancelled||intent.controlGeneration<=control.stoppedThrough||intent.controlGeneration!==control.generation)throw new SubmissionError('SEND_STOPPED','这次发送已停止；请明确发起新的发送');
-    if(control.pendingAbort)throw new SubmissionError('STOP_PENDING','正在完成上一代停止，请稍后核验');
+    if(intent.cancelled||intent.controlGeneration<=control.stoppedThrough||intent.controlGeneration!==control.generation)throw new SubmissionError('SEND_STOPPED','这条消息已停止发送，需要的话请重新发送');
+    if(control.pendingAbort)throw new SubmissionError('STOP_PENDING','正在停止上一轮任务，请稍候');
     const conversation=await harness.conversation(intent.context.sdkConversationId as ConversationId,context);
     if(!conversation)throw new SubmissionError('LOCATION_MISMATCH','发送目标关联已改变，请保留原发送');
     const selected=(await conversation.agent(context)).model,model=selected&&models.getModel(selected.provider,selected.modelId);
-    if(!model||this.options.available&&!await this.options.available(model.provider,model.id))throw new SubmissionError('MODEL_UNAVAILABLE','模型或凭据尚不可用，发送已保存，请检查模型设置后核验');
+    if(!model||this.options.available&&!await this.options.available(model.provider,model.id))throw new SubmissionError('MODEL_UNAVAILABLE','还没设置可用的模型或 API Key。消息已保存，设置好后点“重试”');
     const fixed=await inputs.readFrozen(intent.inputToken);
     if(fixed.id!==intent.id||fixed.revision!==intent.inputRevision||fixed.digest!==intent.inputDigest)throw new SubmissionError('INTENT_MISMATCH','固定输入与发送记录不一致');
     const content=await materializeFrozenInput(inputs,intent.inputToken,intent.id,model);

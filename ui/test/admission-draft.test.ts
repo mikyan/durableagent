@@ -68,7 +68,7 @@ it.each(['新草稿','原文'])('preserves a later local edit (%s) as an explici
     // This shape can come from an ACK replay or another author's clear: neither proves provenance.
     await drafts.confirmAdmission({...acknowledgement(captured.frozen,cleared),draftCleared:false},captured.editEpoch);
     expect(drafts.view('one')).toMatchObject({text,revision:1,status:'conflict'});
-    await expect(drafts.flush('one')).rejects.toThrow('本地编辑已保留');
+    await expect(drafts.flush('one')).rejects.toThrow('你现在输入的内容还在');
     expect(native.read('one')).toMatchObject({text:'',revision:2});
     await drafts.recover('one',true);
     expect(native.read('one')).toMatchObject({text,revision:3});

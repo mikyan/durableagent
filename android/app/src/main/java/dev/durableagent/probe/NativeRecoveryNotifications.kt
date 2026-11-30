@@ -41,7 +41,7 @@ object NativeRecoveryNotifications {
         val first=active.firstOrNull()?:return null
         val id=first.getString("id");val waiting=first.optString("phase")=="waiting"
         val restoring=projection.optBoolean("restoring")
-        val builder=builder(context,RUNNING_CHANNEL,if(restoring)"正在核验上次工作" else if(waiting)"会话等待继续" else "会话正在运行",if(active.size>1)"${active.size} 个会话有未完成工作" else "会话 ${id.take(8)} · ${if(restoring)"恢复已保存进度" else if(waiting)"等待条件恢复" else "正在处理"}")
+        val builder=builder(context,RUNNING_CHANNEL,if(restoring)"正在确认上次的任务" else if(waiting)"会话等待继续" else "会话正在运行",if(active.size>1)"${active.size} 个会话有未完成工作" else "会话 ${id.take(8)} · ${if(restoring)"正在恢复" else if(waiting)"等待网络或设备恢复" else "正在处理"}")
             .setOngoing(true).setOnlyAlertOnce(true)
         target(context,mode,run,id)?.let{builder.setContentIntent(it)}
         val namespace=NativeInputBridge.namespace(mode,run)
@@ -68,7 +68,7 @@ object NativeRecoveryNotifications {
             val builder=builder(context,COMPLETION_CHANNEL,"会话工作已完成","会话 ${id.take(8)} · 点击查看已保存结果").setOnlyAlertOnce(true).setAutoCancel(true)
             target(context,mode,run,id)?.let{builder.setContentIntent(it)}
             if(!store.claimNotification(identity))continue
-            try{manager.notify(tag,18013,builder.build())}catch(_:RuntimeException){store.notificationFailure("系统拒绝了完成通知投递；结果仍保存在会话中。");continue}
+            try{manager.notify(tag,18013,builder.build())}catch(_:RuntimeException){store.notificationFailure("系统不允许显示完成通知，结果已保存在会话里。");continue}
             store.completeNotification(identity)
         }
     }

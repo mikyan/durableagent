@@ -18,10 +18,10 @@ it('creates a shared workspace and project through the public UI and displays un
     await waitFor(()=>expect(f.catalog.projects).toHaveLength(1));
     const card=await screen.findByTestId('project-card');expect(within(card).getByText('共享资料')).toBeTruthy();
     fireEvent.click(screen.getByRole('button',{name:'返回会话'}));await f.controller.open('one');fireEvent.click(await screen.findByRole('button',{name:'会话详情'}));
-    fireEvent.click(screen.getByRole('button',{name:'选择项目与工作区'}));
+    fireEvent.click(screen.getByRole('button',{name:'更换项目或工作区'}));
     const choice=await screen.findByRole('combobox',{name:'当前会话项目'});fireEvent.change(choice,{target:{value:f.catalog.projects[0].id}});fireEvent.click(screen.getByRole('button',{name:'应用到当前会话'}));
     await waitFor(()=>expect(f.catalog.selection?.projectId).toBe(f.catalog.projects[0].id));
     expect(await screen.findByTestId('current-position')).toHaveProperty('dataset.state','unverified');expect(screen.getAllByText('/data/data/com.termux/files/home/shared').length).toBeGreaterThan(0);
-    expect(screen.getByText(/工作区不是文件安全隔离/)).toBeTruthy();
+    expect(screen.getByText(/多个会话可以共用一个工作区/)).toBeTruthy();
   }finally{cleanup();f.controller.dispose();}
 });
